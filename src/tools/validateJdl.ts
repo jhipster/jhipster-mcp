@@ -76,8 +76,8 @@ export function registerValidateJdl(server: McpServer): void {
       title: "Validate JDL without generating",
       description:
         "Checks JDL for errors without modifying any project. Runs a fast local lint (empty input, unbalanced braces, and values JHipster doesn't accept for applicationType, authenticationType, databaseType, clientFramework and buildTool; when the JDL or project declares blueprints, those values only warn), then generates from the JDL in an isolated throwaway directory and discards it, so syntax/semantic errors surface before a real generation. With a workingDirectory, the project is copied in and its model merged into the JDL, as the applying tools do; without one, entity-only JDL is checked inside a throwaway application.",
-      inputSchema: inputShape,
-      outputSchema: structuredOutputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(structuredOutputShape),
       annotations: {
         readOnlyHint: true,
         idempotentHint: true,

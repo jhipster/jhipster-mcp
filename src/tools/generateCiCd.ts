@@ -32,8 +32,8 @@ export function registerGenerateCiCd(server: McpServer): void {
       title: "Generate CI/CD pipeline configuration",
       description:
         "Runs `jhipster ci-cd <pipeline> --defaults` non-interactively to scaffold a pipeline for the chosen provider. Needs generator-jhipster 9.x. Integrations (Sonar, Docker publish, Snyk, Heroku, Artifactory, Cypress Dashboard) can't be selected, and an existing pipeline file is replaced.",
-      inputSchema: inputShape,
-      outputSchema: structuredOutputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(structuredOutputShape),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,

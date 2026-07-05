@@ -107,8 +107,8 @@ export function registerGenerateDeployment(server: McpServer): void {
       title: "Generate a docker-compose or kubernetes deployment",
       description:
         "Generates Docker Compose or Kubernetes configuration for existing apps: writes the answers to the deployment folder's .yo-rc.json, then runs `jhipster docker-compose` or `jhipster kubernetes` without prompts. The appsFolders must already be generated JHipster apps in workingDirectory's parent folder.",
-      inputSchema: inputShape,
-      outputSchema: structuredOutputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(structuredOutputShape),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
