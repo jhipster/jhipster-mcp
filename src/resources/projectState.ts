@@ -1,6 +1,5 @@
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { readFile, readdir, access, constants } from "node:fs/promises";
 import path from "node:path";
 import { exportJdlIsolated } from "../apply.js";
@@ -53,7 +52,7 @@ export function registerProjectState(server: McpServer): void {
       const dir = dirOf(variables);
       const file = path.join(dir, ".yo-rc.json");
       if (!(await exists(file))) {
-        throw new McpError(-32002, `No .yo-rc.json found in ${dir}: not a JHipster project (or not generated yet).`);
+        throw new ResourceNotFoundError(uri.href, `No .yo-rc.json found in ${dir}: not a JHipster project (or not generated yet).`);
       }
       const text = await readFile(file, "utf8");
       return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
@@ -72,7 +71,7 @@ export function registerProjectState(server: McpServer): void {
     async (uri, variables) => {
       const dir = dirOf(variables);
       if (!(await exists(path.join(dir, ".yo-rc.json")))) {
-        throw new McpError(-32002, `No .yo-rc.json found in ${dir}: not a JHipster project (or not generated yet).`);
+        throw new ResourceNotFoundError(uri.href, `No .yo-rc.json found in ${dir}: not a JHipster project (or not generated yet).`);
       }
       const entitiesDir = path.join(dir, ".jhipster");
       if (!(await exists(entitiesDir))) {
@@ -121,12 +120,12 @@ export function registerProjectState(server: McpServer): void {
     async (uri, variables) => {
       const dir = dirOf(variables);
       if (!(await exists(path.join(dir, ".yo-rc.json")))) {
-        throw new McpError(-32002, `No .yo-rc.json found in ${dir}: nothing to export (not a JHipster project).`);
+        throw new ResourceNotFoundError(uri.href, `No .yo-rc.json found in ${dir}: nothing to export (not a JHipster project).`);
       }
       const { jdl, result } = await exportJdlIsolated(dir);
       if (!jdl.trim()) {
-        throw new McpError(
-          ErrorCode.InternalError,
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
           `export-jdl produced no JDL (exit ${result.exitCode}).\n\n${result.stderr.trim() || result.stdout.trim()}`,
         );
       }
