@@ -42,7 +42,7 @@ Every invocation appends `--force --skip-git`. The server never runs `jhipster` 
 JDL-applying tools build their JDL string, then call `applyJdl()`, which branches:
 
 - **Persist (normal):** write the `.jdl` file into the `workingDirectory` and run `jhipster jdl <file> --force --skip-git`.
-- **Dry run / validate:** call `runJdlIsolated()` — make a temp dir, copy the project's `.yo-rc.json` + `.jhipster/` in for context, write `preview.jdl`, run `jhipster jdl preview.jdl --force --skip-git --skip-install` **there**, parse the output, and delete the temp dir.
+- **Dry run / validate:** call `runJdlIsolated()` — make a temp dir, copy the project in (without `node_modules`, `.git` and build output, since generating an entity edits the app's own files), write `preview.jdl`, run `jhipster jdl preview.jdl --force --skip-git --skip-install` **there**, parse the output, and delete the temp dir.
 
 Because JHipster 9's own `--dry-run` still writes files, **isolation is the only honest "no-write" preview** — see [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag). A third helper, `exportJdlIsolated()`, backs the `jhipster://project/jdl` resource the same way: it runs `export-jdl` in a temp copy so reading your model never mutates it.
 
