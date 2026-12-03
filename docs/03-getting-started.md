@@ -32,7 +32,7 @@ Before applying a change for real, you can preview it. Every applying tool accep
 
 > In `/Users/me/projects/shop`, show me what adding a `Tag` entity (name) would change — don't write anything yet.
 
-The agent calls `add_entity` with `dryRun: true`. The server generates into a **throwaway temp copy** of your project, reports what *would* be produced, and discards it. **Your project is not touched.** (Why a temp copy and not `--dry-run`? See [page 7](07-context-management.md) — JHipster's own `--dry-run` wrote files in 9.0 and fails for some JDL in 9.4.)
+The agent calls `add_entity` with `dryRun: true`. The server generates into a **throwaway temp copy** of your project, reports what *would* be produced, and discards it. **Your project is not touched.** (Why a temp copy and not `--dry-run`? See [page 7](07-context-management.md) — JHipster's own `--dry-run` wrote files in 9.0, and in 9.4.0 it fails for JDL with a `deployment` block.)
 
 ## Step 3 — apply a change
 

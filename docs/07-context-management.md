@@ -34,7 +34,7 @@ Scaffolds can take 30–90 seconds. Rather than going silent and then dumping ev
 
 This is the most important thing to understand about previews.
 
-**JHipster's `--dry-run` can't be relied on to prevent writes.** In JHipster 9.0 it only printed conflicts and still wrote files. In 9.4.0 it writes nothing for a single app, but a multi-app JDL with a deployment fails under it. A temp copy works the same way on every 9.x.
+**JHipster's `--dry-run` can't be relied on to prevent writes.** In JHipster 9.0 it only printed conflicts and still wrote files. In 9.4.0 it writes nothing unless the JDL has a `deployment` block. With one, the run fails ("…/src/main/docker/app.yml doesn't exist") and leaves an empty deployment folder (such as `docker-compose/`) in the project. A fix is proposed upstream in [jhipster/generator-jhipster#36727](https://github.com/jhipster/generator-jhipster/pull/36727). A temp copy doesn't depend on `--dry-run` at all, so it behaves the same whichever version is installed.
 
 Instead, when you ask for a preview (`dryRun: true`, or any `validate_jdl` call), the server:
 
