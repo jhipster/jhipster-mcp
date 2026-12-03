@@ -87,7 +87,7 @@ const inputShape = {
     .boolean()
     .default(false)
     .describe(
-      "Preview only: run `jhipster jdl --dry-run` so no files are written (the JDL is staged in a temp file). Use to validate and see what would be generated.",
+      "Preview only: generate into a throwaway temp directory and report what would be created. Nothing is written to workingDirectory.",
     ),
   blueprints: z
     .array(z.string())

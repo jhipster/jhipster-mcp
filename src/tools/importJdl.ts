@@ -20,7 +20,7 @@ const inputShape = {
     .boolean()
     .default(false)
     .describe(
-      "Preview only: run `jhipster jdl --dry-run` so the project is not modified.",
+      "Preview only: generate from the project's config and entities in a throwaway directory and report the files it would generate. The project isn't modified.",
     ),
   backup: z
     .boolean()

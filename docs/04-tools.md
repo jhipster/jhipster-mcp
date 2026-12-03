@@ -165,9 +165,9 @@ Builds a declarative JDL `deployment { … }` block and applies it with `jhipste
 | `workingDirectory` | ✅ | Deployment directory (created if missing); JHipster resolves `appsFolders` relative to it. |
 | `deploymentType` | ✅ | `docker-compose` or `kubernetes`. |
 | `appsFolders` | ✅ | App folder names to include, e.g. `["store", "invoice"]`. |
-| `dockerRepositoryName` | | Docker registry/repository prefix for images. |
+| `dockerRepositoryName` | | Kubernetes only: registry/repository prefix for the images the manifests pull. Docker Compose ignores it. |
 | `monitoring` | | `no` / `prometheus`. |
-| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. |
+| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Set it to match the apps: when it's left out, JHipster 9.4 defaults to consul even if the apps use eureka. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
 | `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
 
