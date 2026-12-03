@@ -215,9 +215,9 @@ describe("safe-apply backup", () => {
         arguments: { workingDirectory: tmp.path, jdl: "entity Foo {}" },
       })) as { structuredContent?: StructuredRunResult };
       assert.equal(res.structuredContent!.backupPath, undefined);
-      // Sanity: the JDL was still applied to the project.
+      // The JDL ran from a hidden file that's gone afterwards
       const remaining = await readdir(tmp.path);
-      assert.ok(remaining.includes("changes.jdl"));
+      assert.ok(!remaining.some((f) => f.endsWith(".jdl")), remaining.join(", "));
     } finally {
       await close();
       fake.restorePath();
