@@ -1,8 +1,10 @@
-import { mkdir } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
-import { applyJdl, formatApplyResult } from "../apply.js";
+import { runJhipster, formatRunResult } from "../jhipster.js";
+import { parseFileChanges, summarizeChanges } from "../result.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import { buildDeploymentJdl, type DeploymentConfig } from "../jdl/builders.js";
@@ -11,7 +13,7 @@ const inputShape = {
   workingDirectory: z
     .string()
     .describe(
-      "Absolute path of the deployment directory (created if missing). JHipster resolves `appsFolders` relative to it, so this is typically a new folder sitting alongside your application folders.",
+      "Absolute path of the deployment folder (created if missing), a new folder next to the application folders, such as `<parent>/docker-compose`. `appsFolders` are looked up in its parent folder.",
     ),
   deploymentType: z
     .enum(["docker-compose", "kubernetes"])
@@ -48,7 +50,7 @@ const inputShape = {
   extraArgs: z
     .array(z.string())
     .default([])
-    .describe("Additional flags forwarded to `jhipster jdl`."),
+    .describe("Additional flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`."),
 };
 
 export function registerGenerateDeployment(server: McpServer): void {
@@ -57,7 +59,7 @@ export function registerGenerateDeployment(server: McpServer): void {
     {
       title: "Generate a docker-compose or kubernetes deployment",
       description:
-        "Builds a declarative JDL `deployment { ... }` block for the chosen apps and applies it with `jhipster jdl` — the non-interactive way to scaffold docker-compose or kubernetes config. The named appsFolders must already be generated JHipster apps that JHipster can find relative to workingDirectory.",
+        "Generates Docker Compose or Kubernetes configuration for existing apps: writes the answers to the deployment folder's .yo-rc.json, then runs `jhipster docker-compose` or `jhipster kubernetes` without prompts. The appsFolders must already be generated JHipster apps in workingDirectory's parent folder.",
       inputSchema: inputShape,
       outputSchema: structuredOutputShape,
       annotations: {
@@ -84,9 +86,7 @@ export function registerGenerateDeployment(server: McpServer): void {
       extra,
     ) => {
       assertWithinRoot(workingDirectory);
-      await mkdir(workingDirectory, { recursive: true });
 
-      // Keep only the options the caller actually set.
       const options: DeploymentConfig["options"] = {};
       const maybe: Record<string, string | number | boolean | undefined> = {
         dockerRepositoryName,
@@ -100,20 +100,59 @@ export function registerGenerateDeployment(server: McpServer): void {
       for (const [k, v] of Object.entries(maybe)) {
         if (v !== undefined) options[k] = v;
       }
-
+      // Validates the folder names and values; the JDL is shown so it can go in the apps' JDL file
       const jdl = buildDeploymentJdl({ deploymentType, appsFolders, options });
-      const result = await applyJdl({
-        workingDirectory,
-        jdl,
-        filename: "deployment.jdl",
-        extraArgs,
+
+      const parent = path.dirname(workingDirectory);
+      const missing: string[] = [];
+      for (const app of appsFolders) {
+        const found = await access(path.join(parent, app, ".yo-rc.json")).then(() => true, () => false);
+        if (!found) missing.push(app);
+      }
+      if (missing.length) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Nothing was generated. No JHipster app in ${missing.map((m) => path.join(parent, m)).join(", ")}. workingDirectory should be a new folder next to the apps, such as ${path.join(parent, deploymentType)}.`,
+            },
+          ],
+        };
+      }
+
+      // JHipster 9.4 can't apply a JDL file with only a deployment block (it generates a default app instead), so
+      // answer the deployment generator's questions in its .yo-rc.json and run it with --defaults
+      await mkdir(workingDirectory, { recursive: true });
+      const yoRcPath = path.join(workingDirectory, ".yo-rc.json");
+      const yoRc = await readFile(yoRcPath, "utf8").then((t) => JSON.parse(t) as Record<string, Record<string, unknown>>, () => ({}) as Record<string, Record<string, unknown>>);
+      const current = yoRc["generator-jhipster"] ?? {};
+      if (current.applicationType) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Nothing was generated. ${workingDirectory} is a JHipster app. Use a new folder next to the apps, such as ${path.join(parent, deploymentType)}.`,
+            },
+          ],
+        };
+      }
+      yoRc["generator-jhipster"] = { ...current, deploymentType, appsFolders, directoryPath: "../", ...options };
+      await writeFile(yoRcPath, `${JSON.stringify(yoRc, null, 2)}\n`, "utf8");
+
+      const result = await runJhipster({
+        cwd: workingDirectory,
+        args: [deploymentType, "--defaults", "--force", ...extraArgs],
         onData: makeProgressReporter(extra),
       });
+      const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
+      const text = `${result.exitCode === 0 ? "Succeeded" : "Failed"} (exit ${result.exitCode}). ${summary}\n\nTo keep the deployment with the apps' JDL, add:\n${jdl}\n\n${formatRunResult(result)}`;
 
       return {
         isError: result.exitCode !== 0,
-        content: [{ type: "text", text: formatApplyResult(jdl, result, true) }],
-        structuredContent: toStructuredResult(result, { dryRun: result.dryRun }),
+        content: [{ type: "text", text }],
+        structuredContent: toStructuredResult(result),
       };
     },
   );

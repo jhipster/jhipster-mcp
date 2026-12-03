@@ -109,7 +109,7 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
 
 ### `add_entity`
 
@@ -160,22 +160,22 @@ Runs `jhipster ci-cd <provider> --force --defaults`.
 
 ### `generate_deployment`
 
-Builds a declarative JDL `deployment { … }` block and applies it with `jhipster jdl` — the non-interactive way to scaffold a docker-compose or kubernetes deployment for one or more already-generated apps.
+Generates a Docker Compose or Kubernetes deployment for one or more already-generated apps. It writes your answers to the deployment folder's `.yo-rc.json` and runs `jhipster docker-compose` or `jhipster kubernetes` with `--defaults`, so nothing prompts. (JHipster 9.4 can't apply a JDL file that has only a `deployment` block: it generates a default app instead.) The result includes the equivalent `deployment { … }` block, to add to the apps' JDL.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
-| `workingDirectory` | ✅ | Deployment directory (created if missing); JHipster resolves `appsFolders` relative to it. |
+| `workingDirectory` | ✅ | A new folder next to the apps, such as `<parent>/docker-compose` (created if missing). |
 | `deploymentType` | ✅ | `docker-compose` or `kubernetes`. |
 | `appsFolders` | ✅ | App folder names to include, e.g. `["store", "invoice"]`. |
 | `dockerRepositoryName` | | Docker registry/repository prefix for images. |
 | `monitoring` | | `no` / `prometheus`. |
 | `serviceDiscoveryType` | | `eureka` / `consul` / `no`. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
 
 `dockerRepositoryName` and `ingressDomain` are written as JDL strings, so they can't contain `"`, line breaks or `//`. The other values are written as names and must be plain tokens.
 
-The named apps must already be generated JHipster apps that JHipster can find relative to `workingDirectory` (typically the deployment dir sits alongside them). There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
+The named apps must already be generated JHipster apps in `workingDirectory`'s parent folder. If one isn't there, or `workingDirectory` is itself an app, the tool says so and generates nothing. There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
 
 ### `run_jhipster`
 
