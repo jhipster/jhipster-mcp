@@ -13,6 +13,8 @@ Instead of the agent re-deriving your project's shape from old chat history (exp
 
 The agent pulls these **only when relevant**, so they don't bloat the conversation. The practical payoff: it adds fields to an entity by first reading the entity's current definition, so it won't drop or duplicate fields. (Full details on [page 5](05-resources.md).)
 
+Hosts don't always list resource templates, so the agent also learns about them from the **server instructions**. That's a short guide the server sends when a host connects, and hosts such as Claude Code put it in the agent's system prompt. It covers which tool fits which job, where to read project state, and the JDL details JHipster 9 is strict about. The text is in [src/instructions.ts](../src/instructions.ts).
+
 ## 2. Structured output: JSON the agent reasons over
 
 Every JHipster-running tool returns two things — human text *and* a machine-readable `structuredContent`:

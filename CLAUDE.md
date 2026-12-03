@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 An **MCP (Model Context Protocol) server** that lets AI agents drive the [JHipster](https://github.com/jhipster/generator-jhipster) CLI to scaffold and evolve applications via **JDL** (JHipster Domain Language). The server spawns the user's **global `jhipster` binary**; it does not bundle the generator.
 
-Transport is **stdio**. The entry point is [src/index.ts](src/index.ts).
+Transport is **stdio**. The entry point is [src/index.ts](src/index.ts), which connects the server built by `createServer()` in [src/server.ts](src/server.ts).
 
 ## Documentation
 
@@ -29,7 +29,9 @@ Always run `npm run typecheck` and `npm test` before considering a change done.
 
 ```
 src/
-  index.ts            # registers all tools + resources + prompts, connects stdio transport
+  index.ts            # connects the server to the stdio transport
+  server.ts           # createServer(): registers all tools + resources + prompts, sets the instructions
+  instructions.ts     # server instructions, which hosts put in the agent's system prompt
   jhipster.ts         # spawn wrapper around the `jhipster` CLI + result formatting
   apply.ts            # applyJdl() — shared persist-vs-dry-run + result formatting
   progress.ts         # makeProgressReporter() — streams output as progress notes
@@ -60,7 +62,7 @@ Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/app
 
 1. Create `src/tools/<name>.ts` exporting `register<Name>(server: McpServer)`.
 2. If it emits JDL, add/reuse a builder in `src/jdl/builders.ts` (with name validation).
-3. Register it in [src/index.ts](src/index.ts).
+3. Register it in [src/server.ts](src/server.ts). If agents need to know when to use it, add a line to [src/instructions.ts](src/instructions.ts).
 4. Add a test in `test/tools/<name>.test.ts` (pattern below).
 
 ## Testing approach
