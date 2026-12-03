@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile, readFile, readdir, rm, access, constants } from "node:fs/promises";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import type { StructuredRunResult } from "../../src/result.js";
 import { registerImportJdl } from "../../src/tools/importJdl.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
@@ -72,6 +73,37 @@ describe("safe-apply backup", () => {
       await fake.cleanup();
       await tmp.cleanup();
       if (backupPath) await rm(backupPath, { recursive: true, force: true });
+    }
+  });
+
+  it("prints a rollback command that restores the project and removes files the run added", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerImportJdl);
+    try {
+      await seedProject(tmp.path);
+      process.env.FAKE_JHIPSTER_WRITE = JSON.stringify([
+        ["src/main/App.java", "class App { broken }"],
+        ["src/main/Added.java", "class Added {}"],
+      ]);
+      const res = await client.callTool({
+        name: "import_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "entity Foo { bar String }", backup: true },
+      });
+      const command = getText(res as never).split("\n").find((l) => l.trim().startsWith("rsync"));
+      assert.ok(command, "expected an rsync rollback command");
+      execFileSync("/bin/sh", ["-c", command!]);
+
+      assert.equal(await readFile(path.join(tmp.path, "src", "main", "App.java"), "utf8"), "class App {}");
+      assert.equal(await exists(path.join(tmp.path, "src", "main", "Added.java")), false);
+      assert.equal(await exists(path.join(tmp.path, "changes.jdl")), false);
+      assert.equal(await exists(path.join(tmp.path, "node_modules", "junk", "index.js")), true, "node_modules isn't in the backup, so it stays");
+    } finally {
+      delete process.env.FAKE_JHIPSTER_WRITE;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
     }
   });
 

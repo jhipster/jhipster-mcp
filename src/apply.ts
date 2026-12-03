@@ -164,6 +164,18 @@ export async function regenerateProjectIsolated(opts: {
   onData?: OnData;
 }): Promise<RegenResult> {
   const dir = await mkdtemp(path.join(tmpdir(), "jhipster-mcp-regen-"));
+  try {
+    return await regenerateInto(dir, opts);
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+async function regenerateInto(
+  dir: string,
+  opts: { contextDir: string; generatorVersion?: string; onData?: OnData },
+): Promise<RegenResult> {
   await copyProjectContext(opts.contextDir, dir);
   const jdlFile = "upgrade-preview.jdl";
 
@@ -254,8 +266,8 @@ export function formatApplyResult(
   const projectDir = path.dirname(result.jdlPath);
   const backup = result.backupPath
     ? `\n\nBackup taken before this run: ${result.backupPath}\n` +
-      `To roll back, restore it over the project and remove the backup:\n` +
-      `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
+      `To roll back, restore it over the project (this also deletes files the run added) and remove the backup:\n` +
+      `  rsync -a --delete ${[...BACKUP_EXCLUDES].map((d) => `--exclude=/${d}`).join(" ")} "${result.backupPath}/" "${projectDir}/" && rm -rf "${result.backupPath}"`
     : "";
 
   return `${note}${body}\n\n${summary}${backup}`;
