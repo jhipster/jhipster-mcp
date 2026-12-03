@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { registerAddRelationship } from "../../src/tools/addRelationship.js";
 import { registerSetOption } from "../../src/tools/setOption.js";
+import { registerImportJdl } from "../../src/tools/importJdl.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
 import { installFakeJhipster } from "../helpers/fakeJhipster.js";
 import { makeTempDir } from "../helpers/tmpdir.js";
@@ -31,7 +32,14 @@ async function project(dir: string): Promise<void> {
 
 afterEach(() => {
   delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
+  delete process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE;
+  delete process.env.FAKE_JHIPSTER_FAIL_ON;
 });
+
+/** The args of each fake jhipster run, in order. */
+function runs(text: string): string[][] {
+  return [...text.matchAll(/\[fake-jhipster\] (\{.*\})/g)].map((m) => (JSON.parse(m[1]!) as { args: string[] }).args);
+}
 
 describe("JDL for existing entities", () => {
   it("add_relationship includes the project's entities and marks User as built in", async () => {
@@ -104,6 +112,195 @@ describe("JDL for existing entities", () => {
     } finally {
       delete process.env.FAKE_JHIPSTER_EXIT;
       delete process.env.FAKE_JHIPSTER_STDERR;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("regenerates only the entities the change touches, and puts back the others' .jhipster files", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = `${EXPORTED}\nentity Weight {\n  weight Double\n}\n`;
+    // jhipster jdl --json-only rewrites every entity the file declares
+    process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE = JSON.stringify([[".jhipster/Points.json", '{"name":"Points","applications":["*"]}']]);
+    const { client, close } = await createMcpPair(registerSetOption);
+    try {
+      await project(tmp.path);
+      await writeFile(path.join(tmp.path, ".jhipster", "Weight.json"), JSON.stringify({ name: "Weight" }));
+      const res = await client.callTool({
+        name: "set_option",
+        arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Weight"] },
+      });
+      assert.notEqual((res as { isError?: boolean }).isError, true, getText(res as never));
+      assert.deepEqual(runs(getText(res as never)), [
+        ["jdl", "option-service.jdl", "--force", "--skip-git", "--json-only"],
+        ["entities", "Weight", "--force"],
+      ]);
+      assert.equal(await readFile(path.join(tmp.path, ".jhipster", "Points.json"), "utf8"), JSON.stringify({ name: "Points" }));
+      assert.match(getText(res as never), /Regenerated only Weight\./);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("regenerates the same entities on a dry run", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    const { client, close } = await createMcpPair(registerImportJdl);
+    try {
+      await project(tmp.path);
+      const res = await client.callTool({
+        name: "import_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "entity BloodPressure {\n  systolic Integer\n}", dryRun: true },
+      });
+      const args = runs(getText(res as never));
+      assert.deepEqual(args.at(-1), ["entities", "BloodPressure", "--force", "--skip-install"]);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("doesn't merge the project's model into deployment-only JDL", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    const { client, close } = await createMcpPair(registerImportJdl);
+    try {
+      await project(tmp.path);
+      const res = await client.callTool({
+        name: "import_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "deployment {\n  deploymentType docker-compose\n}" },
+      });
+      assert.deepEqual(runs(getText(res as never)), [["jdl", "changes.jdl", "--force", "--skip-git"]]);
+      assert.doesNotMatch(await readFile(path.join(tmp.path, "changes.jdl"), "utf8"), /entity Points/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("passes JDL it can't split to JHipster unmerged, so JHipster reports the error", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    const { client, close } = await createMcpPair(registerImportJdl);
+    try {
+      await project(tmp.path);
+      const res = await client.callTool({
+        name: "import_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "entity Broken {\n  name String\n" },
+      });
+      assert.doesNotMatch(getText(res as never), /Unbalanced braces/);
+      assert.deepEqual(runs(getText(res as never)), [["jdl", "changes.jdl", "--force", "--skip-git"]]);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("says so when export-jdl writes no JDL", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = " ";
+    const { client, close } = await createMcpPair(registerSetOption);
+    try {
+      await project(tmp.path);
+      const res = await client.callTool({
+        name: "set_option",
+        arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /export-jdl produced no JDL for/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("also regenerates the entities a touched entity references, which JHipster needs", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = `${EXPORTED}\nentity Weight {\n  weight Double\n}\n`;
+    const { client, close } = await createMcpPair(registerSetOption);
+    try {
+      await project(tmp.path);
+      const weight = { name: "Weight", relationships: [{ relationshipName: "points", otherEntityName: "points" }, { otherEntityName: "user" }] };
+      await writeFile(path.join(tmp.path, ".jhipster", "Weight.json"), JSON.stringify(weight));
+      const res = await client.callTool({
+        name: "set_option",
+        arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Weight"] },
+      });
+      assert.deepEqual(runs(getText(res as never)).at(-1), ["entities", "Weight", "Points", "--force"]);
+      assert.match(getText(res as never), /Regenerated only Weight, Points\./);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("puts .jhipster back as it was when regenerating fails", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE = JSON.stringify([
+      [".jhipster/Points.json", '{"name":"Points","service":"serviceClass"}'],
+      [".jhipster/Meal.json", '{"name":"Meal"}'],
+    ]);
+    process.env.FAKE_JHIPSTER_FAIL_ON = "entities";
+    const { client, close } = await createMcpPair(registerSetOption);
+    try {
+      await project(tmp.path);
+      const res = await client.callTool({
+        name: "set_option",
+        arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /\.jhipster\/ was put back as it was/);
+      assert.equal(await readFile(path.join(tmp.path, ".jhipster", "Points.json"), "utf8"), JSON.stringify({ name: "Points" }));
+      await assert.rejects(readFile(path.join(tmp.path, ".jhipster", "Meal.json")));
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("applies the whole JDL in one run when the project uses incremental changelogs", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    const { client, close } = await createMcpPair(registerSetOption);
+    try {
+      await project(tmp.path);
+      await writeFile(
+        path.join(tmp.path, ".yo-rc.json"),
+        JSON.stringify({ "generator-jhipster": { baseName: "health", incrementalChangelog: true } }),
+      );
+      const res = await client.callTool({
+        name: "set_option",
+        arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
+      });
+      assert.deepEqual(runs(getText(res as never)).at(-1), ["jdl", "option-service.jdl", "--force", "--skip-git"]);
+      assert.match(getText(res as never), /incremental Liquibase changelogs/);
+    } finally {
       await close();
       fake.restorePath();
       await fake.cleanup();

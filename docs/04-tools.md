@@ -27,7 +27,15 @@ Tools are the **verbs** — the agent calls them to do work. You don't call tool
 | [`generate_deployment`](#generate_deployment) | Scaffold a docker-compose / kubernetes deployment. | |
 | [`run_jhipster`](#run_jhipster) | Escape hatch for allowlisted subcommands. | |
 
-**Existing entities.** JHipster validates each JDL file on its own, so a relationship or option that mentions an entity the project already has would fail ("Points is not declared") or be silently dropped. When the project has entities and the JDL has no `application` block, the tools merge the project's model (from `jhipster export-jdl`, minus its application block) into the JDL before applying it. Entities the JDL declares itself replace the project's versions but keep their `@ChangelogDate`, so Liquibase changelogs aren't renamed. The JDL file written to the project holds the merged JDL, and the result names the entities that were included.
+**Existing entities.** JHipster validates each JDL file on its own, so a relationship or option that mentions an entity the project already has would fail ("Points is not declared") or be silently dropped. When the project has entities and the JDL has no `application` block and changes entities (not only deployments), the tools merge the project's model (from `jhipster export-jdl`, minus its application block) into the JDL before applying it. Then:
+
+- Only the entities the change touches are regenerated: those the JDL declares, the targets of its options, project entities that use an enum it redeclares, and the entities whose code its relationships change (the source, plus the target when the relationship is bidirectional or `OneToMany`). The merged JDL is applied with `jhipster jdl --json-only`, the other entities' `.jhipster` files are put back, and `jhipster entities` regenerates the code, so customizations in other entities survive. JHipster 9.4 can't regenerate an entity without the entities it references, so those are regenerated too. If either step fails, `.jhipster/` is put back as it was.
+- A project with `incrementalChangelog` is the exception: JHipster writes the incremental changelog by comparing with the entity files on disk, so the merged JDL is applied in one `jhipster jdl` run, which regenerates every entity. The result says so.
+- An entity the JDL declares with a body replaces the project's version, including its relationships: the project's relationships from it are dropped unless the JDL restates them. It keeps its `@ChangelogDate`, so its Liquibase changelog isn't renamed. A body-less `entity Weight` only names the entity, and the project's definition is kept.
+- A relationship the JDL redefines (same entity and field on either end) replaces the project's, so changing its kind or display field doesn't add a second one.
+- `*` (or `all`) in an option means the entities the JDL declares, as it would in that file alone. When the JDL declares no entities, as with `set_option`, it means every entity in the project.
+
+The JDL file written to the project holds the merged JDL, and the result names the entities that were included and the ones that were regenerated.
 
 The five JDL-applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) all accept **`dryRun: true`** — see [Dry run](#dry-run-preview-without-writing).
 

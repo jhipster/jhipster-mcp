@@ -1,7 +1,7 @@
 import { writeFile, readFile, readdir, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { mergeProjectModel, splitJdl, type MergeResult } from "./jdl/merge.js";
+import { changesEntities, mergeProjectModel, splitJdl, type MergeResult } from "./jdl/merge.js";
 import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
 import { parseFileChanges, summarizeChanges } from "./result.js";
 import { buildBlueprintsArgs } from "./jdl/builders.js";
@@ -47,6 +47,11 @@ export interface ApplyJdlResult extends RunResult {
   backupPath?: string;
   /** Existing entities from the project that were merged into the JDL. */
   mergedEntities: string[];
+  /**
+   * When the project's model was merged in, the only entities whose code was regenerated. Undefined when every
+   * entity was, because the project uses incremental changelogs.
+   */
+  regeneratedEntities?: string[];
 }
 
 /**
@@ -94,8 +99,10 @@ export async function runJdlIsolated(opts: {
   /** Project to copy context from; may not exist (new-app preview). */
   contextDir?: string;
   extraArgs?: string[];
+  /** Regenerate only these entities, as `applyJdl` does for JDL merged with the project's model. */
+  regenerate?: string[];
   onData?: OnData;
-}): Promise<RunResult> {
+}): Promise<RunResult & { regenerated?: string[] }> {
   const tempDir = await mkdtemp(path.join(tmpdir(), "jhipster-mcp-preview-"));
   try {
     if (opts.contextDir) {
@@ -108,9 +115,11 @@ export async function runJdlIsolated(opts: {
     }
     const filename = "preview.jdl";
     await writeFile(path.join(tempDir, filename), opts.jdl, "utf8");
-    return await runJhipster({
+    return await runJdlFile({
       cwd: tempDir,
-      args: ["jdl", filename, ...BASE_ARGS, "--skip-install", ...(opts.extraArgs ?? [])],
+      filename,
+      extraArgs: ["--skip-install", ...(opts.extraArgs ?? [])],
+      regenerate: opts.regenerate,
       onData: opts.onData,
     });
   } finally {
@@ -199,31 +208,153 @@ export async function regenerateProjectIsolated(opts: {
 }
 
 /**
- * Persist the JDL and apply it via `jhipster jdl`, or (when `dryRun`) generate in
- * an isolated copy and discard it. Centralises the branching shared by every
- * JDL-applying tool.
- */
-/**
  * JHipster validates a JDL file on its own, so a relationship or option that mentions an entity the project already
  * has fails ("X is not declared") or is silently dropped. Merge the project's model in first, unless the JDL defines
- * an application (then it describes the whole app itself) or the project has no entities yet.
+ * an application (then it describes the whole app itself), only describes deployments, or the project has no
+ * entities yet. JDL this server can't split is passed through unmerged, so JHipster reports where it's wrong.
  */
 async function withProjectModel(projectDir: string, jdl: string): Promise<MergeResult> {
-  if (splitJdl(jdl).some((s) => s.kind === "application")) return { jdl, merged: [] };
+  const unmerged = { jdl, merged: [], touched: [] };
+  let statements;
+  try {
+    statements = splitJdl(jdl);
+  } catch {
+    return unmerged;
+  }
+  if (statements.some((s) => s.kind === "application") || !changesEntities(statements)) return unmerged;
   const entities = await readdir(path.join(projectDir, ".jhipster")).catch(() => [] as string[]);
-  if (!entities.some((f) => f.endsWith(".json"))) return { jdl, merged: [] };
+  if (!entities.some((f) => f.endsWith(".json"))) return unmerged;
   const exported = await exportJdlIsolated(projectDir);
-  if (exported.result.exitCode !== 0 || !exported.jdl.trim()) {
+  if (exported.result.exitCode !== 0) {
     throw new Error(
       `Couldn't read the project's entities with jhipster export-jdl (exit ${exported.result.exitCode}), and JHipster needs them to apply JDL that refers to existing entities.\n${exported.result.stderr.trim().slice(-1500)}`,
+    );
+  }
+  if (!exported.jdl.trim()) {
+    throw new Error(
+      `jhipster export-jdl produced no JDL for ${projectDir}, and JHipster needs the project's entities to apply JDL that refers to them.\n${`${exported.result.stdout}\n${exported.result.stderr}`.trim().slice(-1500)}`,
     );
   }
   return mergeProjectModel(exported.jdl, jdl);
 }
 
+/**
+ * The entities to pass to `jhipster entities`: `names` plus every entity they reference, following relationships in
+ * `.jhipster/`. JHipster 9.4 fails with "could not find the entity" when it regenerates an entity without the
+ * entities it references.
+ */
+async function withReferencedEntities(entitiesDir: string, names: string[]): Promise<string[]> {
+  const files = new Map(
+    (await readdir(entitiesDir).catch(() => [] as string[]))
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => [f.slice(0, -".json".length).toLowerCase(), f] as const),
+  );
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const queue = [...names];
+  while (queue.length > 0) {
+    const name = queue.shift()!;
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    result.push(name);
+    const file = files.get(name.toLowerCase());
+    if (!file) continue;
+    let entity: unknown;
+    try {
+      entity = JSON.parse(await readFile(path.join(entitiesDir, file), "utf8"));
+    } catch {
+      continue;
+    }
+    const relationships = (entity as { relationships?: unknown } | null)?.relationships;
+    for (const r of Array.isArray(relationships) ? relationships : []) {
+      const target = (r as { otherEntityName?: unknown } | null)?.otherEntityName;
+      const targetFile = typeof target === "string" ? files.get(target.toLowerCase()) : undefined;
+      if (targetFile) queue.push(targetFile.slice(0, -".json".length));
+    }
+  }
+  return result;
+}
+
+/**
+ * Run `jhipster jdl <filename>` in `cwd`. With `regenerate`, the JDL holds the project's whole model, and a plain
+ * `jhipster jdl` would regenerate, with `--force`, every entity it declares. So it's applied in two steps:
+ * `jhipster jdl --json-only` updates `.jhipster/`, the other entities' files are put back as they were, then
+ * `jhipster entities` regenerates the code of those entities and the ones they reference. If either step fails,
+ * `.jhipster/` is put back as it was. Returns the entities whose code was regenerated.
+ */
+async function runJdlFile(opts: {
+  cwd: string;
+  filename: string;
+  extraArgs: string[];
+  regenerate?: string[];
+  onData?: OnData;
+}): Promise<RunResult & { regenerated?: string[] }> {
+  const jdlArgs = ["jdl", opts.filename, ...BASE_ARGS, ...opts.extraArgs];
+  if (!opts.regenerate) {
+    return runJhipster({ cwd: opts.cwd, args: jdlArgs, onData: opts.onData });
+  }
+
+  const regenerate = new Set(opts.regenerate.map((n) => n.toLowerCase()));
+  const entitiesDir = path.join(opts.cwd, ".jhipster");
+  const listJson = async () => (await readdir(entitiesDir).catch(() => [] as string[])).filter((f) => f.endsWith(".json"));
+  const before = await listJson();
+  const saved = new Map(await Promise.all(before.map(async (f) => [f, await readFile(path.join(entitiesDir, f))] as const)));
+  const restore = async (all: boolean) => {
+    for (const [f, content] of saved) {
+      if (all || !regenerate.has(f.slice(0, -".json".length).toLowerCase())) await writeFile(path.join(entitiesDir, f), content);
+    }
+    if (all) {
+      for (const f of await listJson()) if (!saved.has(f)) await rm(path.join(entitiesDir, f), { force: true });
+    }
+  };
+
+  const json = await runJhipster({ cwd: opts.cwd, args: [...jdlArgs, "--json-only"], onData: opts.onData });
+  if (json.exitCode !== 0) {
+    await restore(true);
+    return json;
+  }
+  await restore(false);
+  if (opts.regenerate.length === 0) return { ...json, regenerated: [] };
+
+  // `entities` rejects --skip-git; with no names it would regenerate every entity, hence the check above
+  const names = await withReferencedEntities(entitiesDir, opts.regenerate);
+  const code = await runJhipster({
+    cwd: opts.cwd,
+    args: ["entities", ...names, "--force", ...opts.extraArgs],
+    onData: opts.onData,
+  });
+  if (code.exitCode !== 0) await restore(true);
+  const failed = code.exitCode !== 0 ? "\n[jhipster-mcp] Regenerating the entities failed, so .jhipster/ was put back as it was." : "";
+  return {
+    exitCode: code.exitCode,
+    stdout: `${json.stdout}${code.stdout}`,
+    stderr: `${json.stderr}${code.stderr}${failed}`,
+    command: `${json.command} && ${code.command}`,
+    regenerated: names,
+  };
+}
+
+async function usesIncrementalChangelog(projectDir: string): Promise<boolean> {
+  try {
+    const config = JSON.parse(await readFile(path.join(projectDir, ".yo-rc.json"), "utf8"));
+    return config?.["generator-jhipster"]?.incrementalChangelog === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persist the JDL and apply it via `jhipster jdl`, or (when `dryRun`) generate in
+ * an isolated copy and discard it. Centralises the branching shared by every
+ * JDL-applying tool.
+ */
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
-  const { jdl, merged: mergedEntities } = await withProjectModel(opts.workingDirectory, opts.jdl);
+  const { jdl, merged: mergedEntities, touched } = await withProjectModel(opts.workingDirectory, opts.jdl);
+  // Only JDL merged with the project's model needs the entities it changes picked out. An incremental changelog is
+  // written by comparing with the entity files on disk, which the two-step apply has already updated.
+  const regenerate =
+    mergedEntities.length > 0 && !(await usesIncrementalChangelog(opts.workingDirectory)) ? touched : undefined;
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];
 
@@ -232,6 +363,7 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       jdl,
       contextDir: opts.workingDirectory,
       extraArgs,
+      regenerate,
       onData: opts.onData,
     });
     return {
@@ -239,6 +371,7 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       jdlPath: path.join(opts.workingDirectory, opts.filename),
       dryRun: true,
       mergedEntities,
+      regeneratedEntities: result.regenerated,
     };
   }
 
@@ -248,12 +381,21 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
 
   const jdlPath = path.join(opts.workingDirectory, opts.filename);
   await writeFile(jdlPath, jdl, "utf8");
-  const result = await runJhipster({
+  const result = await runJdlFile({
     cwd: opts.workingDirectory,
-    args: ["jdl", opts.filename, ...BASE_ARGS, ...extraArgs],
+    filename: opts.filename,
+    extraArgs,
+    regenerate,
     onData: opts.onData,
   });
-  return { ...result, jdlPath, dryRun: false, backupPath, mergedEntities };
+  return { ...result, jdlPath, dryRun: false, backupPath, mergedEntities, regeneratedEntities: result.regenerated };
+}
+
+function regenerated(entities: string[] | undefined): string {
+  if (!entities) {
+    return "The project uses incremental Liquibase changelogs, which JHipster only writes when it applies the whole JDL in one run, so every entity in it was regenerated.";
+  }
+  return entities.length ? `Regenerated only ${entities.join(", ")}.` : "No entity code was regenerated.";
 }
 
 /**
@@ -270,7 +412,7 @@ export function formatApplyResult(
     ? "Dry run — generated in an isolated copy and discarded; your project was not modified. Preview below.\n\n"
     : "";
   const body = echoJdl
-    ? `${result.dryRun ? "Validated JDL" : "Applied JDL"}:\n${jdl}\n\n${formatRunResult(result)}`
+    ? `${result.dryRun ? "Validated JDL" : result.mergedEntities.length ? "Requested JDL" : "Applied JDL"}:\n${jdl}\n\n${formatRunResult(result)}`
     : formatRunResult(result);
 
   const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
@@ -282,7 +424,7 @@ export function formatApplyResult(
     : "";
 
   const merged = result.mergedEntities.length
-    ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${result.dryRun ? "" : `The full JDL is in ${result.jdlPath}.`}`.trimEnd()
+    ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${regenerated(result.regeneratedEntities)} ${result.dryRun ? "" : `The full JDL is in ${result.jdlPath}.`}`.trimEnd()
     : "";
 
   return `${note}${body}\n\n${summary}${merged}${backup}`;
