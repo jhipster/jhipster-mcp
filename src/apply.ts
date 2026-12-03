@@ -200,8 +200,14 @@ export async function regenerateProjectIsolated(opts: {
  * an isolated copy and discard it. Centralises the branching shared by every
  * JDL-applying tool.
  */
+// A file name in the project's root folder, so the JDL can't be written anywhere else
+export const JDL_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.jdl$/;
+
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
+  if (!JDL_FILENAME.test(opts.filename)) {
+    throw new Error(`Invalid JDL filename "${opts.filename}": use a name like app.jdl, without folders.`);
+  }
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];
 
