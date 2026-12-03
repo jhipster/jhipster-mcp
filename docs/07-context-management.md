@@ -34,7 +34,7 @@ Scaffolds can take 30–90 seconds. Rather than going silent and then dumping ev
 
 This is the most important thing to understand about previews.
 
-**JHipster 9's `--dry-run` does not prevent writes — it only prints conflicts.** (Verified against the real CLI.) So a flag-based preview would still modify your project.
+**JHipster's `--dry-run` can't be relied on to prevent writes.** In JHipster 9.0 it only printed conflicts and still wrote files. In 9.4.0 it writes nothing for a single app, but a multi-app JDL with a deployment fails under it. A temp copy works the same way on every 9.x.
 
 Instead, when you ask for a preview (`dryRun: true`, or any `validate_jdl` call), the server:
 
