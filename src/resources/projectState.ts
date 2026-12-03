@@ -71,6 +71,9 @@ export function registerProjectState(server: McpServer): void {
     },
     async (uri, variables) => {
       const dir = dirOf(variables);
+      if (!(await exists(path.join(dir, ".yo-rc.json")))) {
+        throw new McpError(-32002, `No .yo-rc.json found in ${dir}: not a JHipster project (or not generated yet).`);
+      }
       const entitiesDir = path.join(dir, ".jhipster");
       if (!(await exists(entitiesDir))) {
         return {

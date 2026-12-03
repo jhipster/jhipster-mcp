@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { registerProjectState } from "../../src/resources/projectState.js";
 import { createMcpPair } from "../helpers/mcp.js";
+import { installFakeJhipster } from "../helpers/fakeJhipster.js";
 
 function firstText(result: { contents: Array<Record<string, unknown>> }): string {
   const c = result.contents[0]!;
@@ -66,6 +67,7 @@ describe("project-state resources", () => {
     const { dir, cleanup } = await makeProject();
     const { client, close } = await createMcpPair(registerProjectState);
     try {
+      await writeFile(path.join(dir, ".yo-rc.json"), "{}", "utf8");
       await mkdir(path.join(dir, ".jhipster"));
       await writeFile(
         path.join(dir, ".jhipster", "Customer.json"),
@@ -89,15 +91,56 @@ describe("project-state resources", () => {
     }
   });
 
-  it("returns an empty entity map when .jhipster is absent", async () => {
+  it("returns an empty entity map for a project with no entities", async () => {
     const { dir, cleanup } = await makeProject();
     const { client, close } = await createMcpPair(registerProjectState);
     try {
+      await writeFile(path.join(dir, ".yo-rc.json"), "{}", "utf8");
       const result = await client.readResource({ uri: uri("entities", dir) });
       const parsed = JSON.parse(firstText(result)) as { entities: Record<string, unknown> };
       assert.deepEqual(parsed.entities, {});
     } finally {
       await close();
+      await cleanup();
+    }
+  });
+
+  it("fails with an error for entities when .yo-rc.json is missing", async () => {
+    const { dir, cleanup } = await makeProject();
+    const { client, close } = await createMcpPair(registerProjectState);
+    try {
+      await mkdir(path.join(dir, ".jhipster"));
+      await assert.rejects(client.readResource({ uri: uri("entities", dir) }), /not a JHipster project/i);
+    } finally {
+      await close();
+      await cleanup();
+    }
+  });
+
+  it("fails with the export-jdl output when export-jdl produces no JDL", async () => {
+    const { dir, cleanup } = await makeProject();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = "  \n";
+    process.env.FAKE_JHIPSTER_EXIT = "1";
+    process.env.FAKE_JHIPSTER_STDERR = "boom: bad entity config";
+    const { client, close } = await createMcpPair(registerProjectState);
+    try {
+      await writeFile(path.join(dir, ".yo-rc.json"), "{}", "utf8");
+      await assert.rejects(
+        client.readResource({ uri: uri("jdl", dir) }),
+        (err: Error) => {
+          assert.match(err.message, /export-jdl produced no JDL \(exit 1\)/);
+          assert.match(err.message, /boom: bad entity config/);
+          return true;
+        },
+      );
+    } finally {
+      delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
+      delete process.env.FAKE_JHIPSTER_EXIT;
+      delete process.env.FAKE_JHIPSTER_STDERR;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
       await cleanup();
     }
   });

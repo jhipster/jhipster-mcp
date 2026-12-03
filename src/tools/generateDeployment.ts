@@ -33,7 +33,9 @@ const inputShape = {
   serviceDiscoveryType: z
     .enum(["eureka", "consul", "no"])
     .optional()
-    .describe("Service discovery used by the apps."),
+    .describe(
+      "Service discovery used by the apps. Set it to match their .yo-rc.json: when it's left out, JHipster 9.4 defaults the deployment to consul even if the apps use eureka.",
+    ),
   kubernetesNamespace: z
     .string()
     .optional()

@@ -107,11 +107,11 @@ deployment {
   deploymentType docker-compose             // or kubernetes
   appsFolders [gateway, orders]
   serviceDiscoveryType consul               // match the apps: 9.4 defaults to consul even when apps use eureka
-  dockerRepositoryName "acme"
+  // dockerRepositoryName "acme"            // kubernetes only: registry prefix for the images; compose ignores it
 }
 \`\`\`
 
-Each application is generated into a folder named after its baseName, and each deployment into docker-compose/ or kubernetes/.
+With several application blocks, each application is generated into a folder named after its baseName, and each deployment into docker-compose/ or kubernetes/.
 `;
 
 export function registerJdlGrammar(server: McpServer): void {

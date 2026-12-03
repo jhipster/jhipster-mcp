@@ -31,7 +31,7 @@ const inputShape = {
   dryRun: z
     .boolean()
     .default(false)
-    .describe("Preview only: generate into a throwaway temp copy of the project and report what would change. The project isn't modified."),
+    .describe("Preview only: generate from the project's config and entities in a throwaway directory and report the files it would generate. The project isn't modified."),
   backup: z
     .boolean()
     .default(false)
