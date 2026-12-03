@@ -2,7 +2,6 @@ import { writeFile, readFile, mkdtemp, rm, cp, access, constants } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
-import { parseFileChanges, summarizeChanges } from "./result.js";
 import { buildBlueprintsArgs } from "./jdl/builders.js";
 import { assertWithinRoot } from "./config.js";
 import type { OnData } from "./progress.js";
@@ -233,6 +232,40 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   return { ...result, jdlPath, dryRun: false, backupPath };
 }
 
+// Keys people (and agents) copy from .yo-rc.json that JDL derives from other options instead
+const DERIVED_KEYS = new Map<string, string>([
+  ["packageFolder", "JHipster derives it from packageName (e.g. packageName org.jhipster.health)."],
+]);
+
+/** The bodies of the JDL's `config { ... }` blocks. */
+function configBodies(jdl: string): string[] {
+  const bodies: string[] = [];
+  const open = /\bconfig\s*\{/g;
+  let match: RegExpExecArray | null;
+  while ((match = open.exec(jdl)) !== null) {
+    let depth = 1;
+    let i = open.lastIndex;
+    for (; i < jdl.length && depth > 0; i++) {
+      if (jdl[i] === "{") depth++;
+      else if (jdl[i] === "}") depth--;
+    }
+    bodies.push(jdl.slice(open.lastIndex, depth === 0 ? i - 1 : i));
+  }
+  return bodies;
+}
+
+/**
+ * JHipster 9 rejects an unknown application config key with "Found an invalid token 'x'" (and 10 with "Unknown
+ * application option: x"), which doesn't say the key is the problem. Explain it when the key is in a config block.
+ */
+export function unknownKeyHint(jdl: string, result: RunResult): string {
+  if (result.exitCode === 0) return "";
+  const output = `${result.stdout}\n${result.stderr}`;
+  const key = /invalid token '(\w+)'/.exec(output)?.[1] ?? /Unknown application option: (\w+)/.exec(output)?.[1];
+  if (!key || !configBodies(jdl).some((body) => new RegExp(`\\b${key}\\b`).test(body))) return "";
+  return `\n\n"${key}" isn't a JDL application config option. ${DERIVED_KEYS.get(key) ?? "Remove it, or check the option names in the jhipster://docs/jdl-grammar resource."}`;
+}
+
 /**
  * Render an apply result for a tool response. `echoJdl` controls whether the
  * (server-built) JDL is shown back — useful for granular tools where the agent
@@ -246,11 +279,8 @@ export function formatApplyResult(
   const note = result.dryRun
     ? "Dry run — generated in an isolated copy and discarded; your project was not modified. Preview below.\n\n"
     : "";
-  const body = echoJdl
-    ? `${result.dryRun ? "Validated JDL" : "Applied JDL"}:\n${jdl}\n\n${formatRunResult(result)}`
-    : formatRunResult(result);
+  const intro = echoJdl ? `${result.dryRun ? "Validated JDL" : "Applied JDL"}:\n${jdl}` : undefined;
 
-  const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
   const projectDir = path.dirname(result.jdlPath);
   const backup = result.backupPath
     ? `\n\nBackup taken before this run: ${result.backupPath}\n` +
@@ -258,5 +288,5 @@ export function formatApplyResult(
       `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
     : "";
 
-  return `${note}${body}\n\n${summary}${backup}`;
+  return `${note}${formatRunResult(result, { intro })}${unknownKeyHint(jdl, result)}${backup}`;
 }

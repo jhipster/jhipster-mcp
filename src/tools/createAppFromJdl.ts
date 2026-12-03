@@ -1,4 +1,5 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
@@ -67,6 +68,24 @@ async function elicitMissingConfig(
   }
 }
 
+/** Entries that don't make a directory "not empty". */
+const IGNORED_ENTRIES = new Set([".git", ".DS_Store"]);
+
+/**
+ * After a failed create, remove the JDL file the run wrote when it's the only thing in the directory, so a retry
+ * finds the directory empty. The directory was empty before the run, so that file can't be the user's.
+ */
+async function removeLeftoverJdl(workingDirectory: string, jdlFilename: string): Promise<boolean> {
+  try {
+    const left = (await readdir(workingDirectory)).filter((e) => !IGNORED_ENTRIES.has(e));
+    if (left.length !== 1 || left[0] !== jdlFilename) return false;
+    await rm(path.join(workingDirectory, jdlFilename), { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const inputShape = {
   workingDirectory: z
     .string()
@@ -109,7 +128,7 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     {
       title: "Create JHipster application from JDL",
       description:
-        "Scaffolds a new JHipster application by writing a JDL file to the target directory and running `jhipster jdl <file> --force --skip-git`. The directory should be empty. Pass dryRun=true to preview without writing.",
+        "Scaffolds a new JHipster application by writing a JDL file to the target directory and running `jhipster jdl <file> --force --skip-git`. The directory must be empty; when a run fails and leaves only its JDL file, that file is removed so you can retry in the same directory. Pass dryRun=true to preview without writing.",
       inputSchema: inputShape,
       outputSchema: structuredOutputShape,
       annotations: {
@@ -123,8 +142,7 @@ export function registerCreateAppFromJdl(server: McpServer): void {
       assertWithinRoot(workingDirectory);
       await mkdir(workingDirectory, { recursive: true });
       const entries = await readdir(workingDirectory);
-      const allowList = new Set([".git", ".DS_Store"]);
-      const conflicting = entries.filter((e) => !allowList.has(e));
+      const conflicting = entries.filter((e) => !IGNORED_ENTRIES.has(e));
       if (conflicting.length > 0) {
         return {
           isError: true,
@@ -153,19 +171,31 @@ export function registerCreateAppFromJdl(server: McpServer): void {
         finalJdl = elicited.jdl;
       }
 
-      const result = await applyJdl({
-        workingDirectory,
-        jdl: finalJdl,
-        filename: jdlFilename,
-        dryRun,
-        blueprints,
-        extraArgs,
-        onData: makeProgressReporter(extra),
-      });
+      let result;
+      try {
+        result = await applyJdl({
+          workingDirectory,
+          jdl: finalJdl,
+          filename: jdlFilename,
+          dryRun,
+          blueprints,
+          extraArgs,
+          onData: makeProgressReporter(extra),
+        });
+      } catch (err) {
+        if (!dryRun) await removeLeftoverJdl(workingDirectory, jdlFilename);
+        throw err;
+      }
+      const removed = !dryRun && result.exitCode !== 0 && (await removeLeftoverJdl(workingDirectory, jdlFilename));
 
       return {
         isError: result.exitCode !== 0,
-        content: [{ type: "text", text: formatApplyResult(finalJdl, result, false) }],
+        content: [
+          {
+            type: "text",
+            text: `${formatApplyResult(finalJdl, result, false)}${removed ? `\n\nRemoved ${jdlFilename}, the only file this run left, so you can retry in the same folder.` : ""}`,
+          },
+        ],
         structuredContent: toStructuredResult(result, { jdl: finalJdl, dryRun: result.dryRun }),
       };
     },
