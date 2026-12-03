@@ -1,4 +1,5 @@
 import { mkdir, readdir } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
@@ -123,7 +124,7 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     },
     async ({ workingDirectory, jdl, jdlFilename, dryRun, blueprints, extraArgs }, extra) => {
       assertWithinRoot(workingDirectory);
-      resolveJdlFilename(workingDirectory, jdlFilename);
+      const jdlPath = resolveJdlFilename(workingDirectory, jdlFilename);
       await mkdir(workingDirectory, { recursive: true });
       const entries = await readdir(workingDirectory);
       const allowList = new Set([".git", ".DS_Store"]);
@@ -155,6 +156,9 @@ export function registerCreateAppFromJdl(server: McpServer): void {
         }
         finalJdl = elicited.jdl;
       }
+
+      // A nested jdlFilename (e.g. jdl/app.jdl) needs its folder, which the empty-directory check can't allow beforehand.
+      if (!dryRun) await mkdir(path.dirname(path.join(workingDirectory, jdlPath)), { recursive: true });
 
       const result = await applyJdl({
         workingDirectory,

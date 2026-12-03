@@ -137,6 +137,26 @@ describe("jdlFilename", () => {
     });
   });
 
+  it("create_app_from_jdl writes a nested JDL filename into a new subfolder", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const target = path.join(await realpath(tmp.path), "new-app");
+      const res = (await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: target, jdl: "application { config { baseName app } }", jdlFilename: "jdl/app.jdl" },
+      })) as CallResult;
+      assert.equal(res.isError, false, getText(res));
+      assert.equal(await readFile(path.join(target, "jdl", "app.jdl"), "utf8"), "application { config { baseName app } }");
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
   it("create_app_from_jdl rejects a bad name before creating the directory", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
