@@ -74,6 +74,10 @@ if (process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE && args.includes("--json-only")) {
     fs.writeFileSync(path.resolve(process.cwd(), rel), content);
   }
 }
+// FAKE_JHIPSTER_ECHO_JDL: print the JDL file "jhipster jdl <file>" was given.
+if (args[0] === "jdl" && process.env.FAKE_JHIPSTER_ECHO_JDL) {
+  process.stdout.write("[fake-jhipster] jdl=" + JSON.stringify(fs.readFileSync(path.resolve(process.cwd(), args[1]), "utf8")) + "\\n");
+}
 // FAKE_JHIPSTER_WRITE = JSON array of [relpath, content]; written into cwd (simulates generation).
 if (process.env.FAKE_JHIPSTER_WRITE) {
   for (const [rel, content] of JSON.parse(process.env.FAKE_JHIPSTER_WRITE)) {
