@@ -1,4 +1,5 @@
-import { writeFile, readFile, readdir, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { writeFile, readFile, readdir, mkdtemp, rm, cp, access, realpath, constants } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { changesEntities, mergeProjectModel, splitJdl, type MergeResult } from "./jdl/merge.js";
@@ -10,19 +11,21 @@ import type { OnData } from "./progress.js";
 
 const BASE_ARGS = ["--force", "--skip-git"];
 
-/**
- * Project files copied into an isolated preview dir so a dry run reflects the
- * real application config + existing entities. JHipster 9's `--dry-run` only
- * prints conflicts (it still writes), so a true no-write preview means
- * generating into a throwaway copy and discarding it.
- */
+/** The generator context that `export-jdl` reads, copied into the export and upgrade-preview temp dirs. */
 const CONTEXT_ENTRIES = [".yo-rc.json", ".jhipster"];
 
 /**
- * Top-level directories excluded from a safety backup — large and fully
- * regenerable, so copying them would be slow and pointless for rollback.
+ * Folders left out of project copies (backups, dry runs and validation), at any depth: large, regenerable, and never
+ * read by the generator.
  */
-const BACKUP_EXCLUDES = new Set(["node_modules", ".git", "target", "build", "dist", ".gradle"]);
+const COPY_EXCLUDES = new Set(["node_modules", ".git", ".gradle", ".angular"]);
+
+/**
+ * Build output folders, left out of project copies when they sit next to a build file. A source package can also be
+ * called `build` or `dist`, so the name alone isn't enough below the top level.
+ */
+const BUILD_OUTPUTS = new Set(["target", "build", "dist"]);
+const BUILD_FILES = ["pom.xml", "build.gradle", "build.gradle.kts", "package.json"];
 
 export interface ApplyJdlOptions {
   workingDirectory: string;
@@ -56,7 +59,7 @@ export interface ApplyJdlResult extends RunResult {
 
 /**
  * Snapshot a project directory into a fresh temp dir before a destructive run,
- * skipping large regenerable folders ([[BACKUP_EXCLUDES]]). Returns the backup's
+ * skipping large regenerable folders (see [[excludedFromCopy]]). Returns the backup's
  * absolute path so callers can surface a rollback instruction. No git involved —
  * this is the server's no-git safety net for `--force` overwrites.
  */
@@ -67,16 +70,25 @@ export async function backupProject(projectDir: string): Promise<string> {
   return dest;
 }
 
-/** Copy a project without its large, regenerable folders ([[BACKUP_EXCLUDES]]). */
-async function copyProjectSource(projectDir: string, dest: string): Promise<void> {
-  await cp(projectDir, dest, {
+function excludedFromCopy(src: string): boolean {
+  const name = path.basename(src);
+  if (COPY_EXCLUDES.has(name)) return true;
+  if (!BUILD_OUTPUTS.has(name)) return false;
+  const parent = path.dirname(src);
+  return BUILD_FILES.some((f) => existsSync(path.join(parent, f)));
+}
+
+/**
+ * Copy a project without its large, regenerable folders. A symlinked project directory is resolved first. With
+ * `dereference`, symlinks inside it are copied as the files they point to, so writes to the copy can't reach the
+ * project through them.
+ */
+async function copyProjectSource(projectDir: string, dest: string, opts: { dereference?: boolean } = {}): Promise<void> {
+  const root = await realpath(projectDir);
+  await cp(root, dest, {
     recursive: true,
-    filter: (src) => {
-      const rel = path.relative(projectDir, src);
-      if (rel === "") return true; // the project root itself
-      const top = rel.split(path.sep)[0]!;
-      return !BACKUP_EXCLUDES.has(top);
-    },
+    dereference: opts.dereference ?? false,
+    filter: (src) => src === root || !excludedFromCopy(src),
   });
 }
 
@@ -96,12 +108,12 @@ export async function copyProjectContext(src: string, dest: string): Promise<voi
 /**
  * Run `jhipster jdl` for the given JDL in an isolated temp directory and discard
  * it afterwards. Used for dry-run previews and validation so nothing in the real
- * project changes. The project's config/entities are copied in first (if present)
- * so the preview is faithful.
+ * project changes. The project is copied in first (if it exists), without its
+ * regenerable folders, so the preview is faithful.
  */
 export async function runJdlIsolated(opts: {
   jdl: string;
-  /** Project to copy context from; may not exist (new-app preview). */
+  /** Project to copy into the temp dir; may not exist (new-app preview). */
   contextDir?: string;
   extraArgs?: string[];
   /** Regenerate only these entities, as `applyJdl` does for JDL merged with the project's model. */
@@ -110,13 +122,16 @@ export async function runJdlIsolated(opts: {
 }): Promise<RunResult & { regenerated?: string[] }> {
   const tempDir = await mkdtemp(path.join(tmpdir(), "jhipster-mcp-preview-"));
   try {
-    if (opts.contextDir) {
+    const exists = opts.contextDir
+      ? await access(opts.contextDir, constants.F_OK).then(() => true, () => false)
+      : false;
+    // A missing contextDir is a brand-new app, with nothing to copy
+    if (opts.contextDir && exists) {
       try {
-        await access(opts.contextDir, constants.F_OK);
         // Generating entities edits the app's own files (CacheConfiguration, routes, i18n), so they must be there too
-        await copyProjectSource(opts.contextDir, tempDir);
-      } catch {
-        /* contextDir missing (e.g. brand-new app) — nothing to copy */
+        await copyProjectSource(opts.contextDir, tempDir, { dereference: true });
+      } catch (err) {
+        throw new Error(`Couldn't copy ${opts.contextDir} into a temp folder for the preview: ${(err as Error).message}`);
       }
     }
     const filename = "preview.jdl";
