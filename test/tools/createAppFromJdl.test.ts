@@ -56,6 +56,27 @@ describe("create_app_from_jdl tool", () => {
     }
   });
 
+  it("fails when workingDirectory is a file, even on a dry run", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const file = path.join(tmp.path, "not-a-dir");
+      await writeFile(file, "x");
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: file, jdl: "application { config { baseName demo } }", dryRun: true },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /ENOTDIR/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
   it("refuses a relative workingDirectory", async () => {
     const fake = await installFakeJhipster();
     const { client, close } = await createMcpPair(registerCreateAppFromJdl);
