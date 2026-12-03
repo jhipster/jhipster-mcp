@@ -81,6 +81,7 @@ const inputShape = {
     ),
   jdlFilename: z
     .string()
+    .min(1)
     .default("app.jdl")
     .describe("Filename used to persist the JDL inside the target directory."),
   dryRun: z

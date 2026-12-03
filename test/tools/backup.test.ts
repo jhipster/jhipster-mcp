@@ -60,8 +60,8 @@ describe("safe-apply backup", () => {
         "node_modules must be excluded from the backup",
       );
 
-      // The change.jdl written by this run is NOT in the (pristine) backup.
-      assert.equal(await exists(path.join(backupPath!, "changes.jdl")), false);
+      // The JDL file written by this run is NOT in the (pristine) backup.
+      assert.deepEqual((await readdir(backupPath!)).filter((f) => f.endsWith(".jdl")), []);
 
       const text = getText(res as never);
       assert.match(text, /Backup taken before this run/);
@@ -110,9 +110,9 @@ describe("safe-apply backup", () => {
         arguments: { workingDirectory: tmp.path, jdl: "entity Foo {}" },
       })) as { structuredContent?: StructuredRunResult };
       assert.equal(res.structuredContent!.backupPath, undefined);
-      // Sanity: the JDL was still applied to the project.
+      // The JDL ran from a hidden file that's gone afterwards
       const remaining = await readdir(tmp.path);
-      assert.ok(remaining.includes("changes.jdl"));
+      assert.ok(!remaining.some((f) => f.endsWith(".jdl")), remaining.join(", "));
     } finally {
       await close();
       fake.restorePath();

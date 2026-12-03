@@ -69,7 +69,6 @@ export function registerAddEntity(server: McpServer): void {
       const result = await applyJdl({
         workingDirectory,
         jdl,
-        filename: `entity-${name}.jdl`,
         dryRun,
         backup,
         onData: makeProgressReporter(extra),
