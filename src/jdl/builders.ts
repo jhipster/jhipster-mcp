@@ -251,23 +251,12 @@ export function quickLintJdl(jdl: string): string[] {
  * The option lists are the single source of truth shared by the elicitation
  * schema and the answer→JDL mapping below.
  */
-export type ElicitableConfigKey = "database" | "authentication" | "clientFramework";
+// The database isn't asked about: every database key is optional, and JHipster defaults to SQL with PostgreSQL
+export type ElicitableConfigKey = "authentication" | "clientFramework";
 
-export const DATABASE_OPTIONS = [
-  "postgresql",
-  "mysql",
-  "mariadb",
-  "mssql",
-  "oracle",
-  "mongodb",
-  "cassandra",
-  "neo4j",
-  "none",
-] as const;
 export const AUTH_OPTIONS = ["jwt", "oauth2", "session"] as const;
 export const CLIENT_OPTIONS = ["angular", "react", "vue", "none"] as const;
 
-const SQL_PROD = new Set(["postgresql", "mysql", "mariadb", "mssql", "oracle"]);
 const APP_BLOCK = /\bapplication\s*\{/g;
 
 export interface AppConfigAnalysis {
@@ -284,7 +273,6 @@ export function analyzeAppConfig(jdl: string): AppConfigAnalysis {
   const appBlockCount = (jdl.match(APP_BLOCK) ?? []).length;
   const hasConfigBlock = /\bconfig\s*\{/.test(jdl);
   const missing: ElicitableConfigKey[] = [];
-  if (!/\bdatabaseType\b/.test(jdl)) missing.push("database");
   if (!/\bauthenticationType\b/.test(jdl)) missing.push("authentication");
   if (!/\bclientFramework\b/.test(jdl)) missing.push("clientFramework");
   return { appBlockCount, hasConfigBlock, missing };
@@ -295,16 +283,6 @@ export function configLinesFromAnswers(
   answers: Partial<Record<ElicitableConfigKey, string>>,
 ): string[] {
   const lines: string[] = [];
-  const db = answers.database;
-  if (db && (DATABASE_OPTIONS as readonly string[]).includes(db)) {
-    if (SQL_PROD.has(db)) {
-      lines.push("databaseType sql", `prodDatabaseType ${db}`, "devDatabaseType h2Disk");
-    } else if (db === "none") {
-      lines.push("databaseType no");
-    } else {
-      lines.push(`databaseType ${db}`);
-    }
-  }
   const auth = answers.authentication;
   if (auth && (AUTH_OPTIONS as readonly string[]).includes(auth)) {
     lines.push(`authenticationType ${auth}`);

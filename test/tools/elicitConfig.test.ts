@@ -65,12 +65,12 @@ const PARTIAL_JDL = `application {
 entity Product { name String }`;
 
 describe("create_app_from_jdl elicitation", () => {
-  it("asks for missing database/auth/client and injects the answers into the JDL", async () => {
+  it("asks for missing auth/client and injects the answers into the JDL", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     const pair = await makeElicitPair({
       action: "accept",
-      content: { database: "postgresql", authentication: "jwt", clientFramework: "angular" },
+      content: { authentication: "jwt", clientFramework: "angular" },
     });
     try {
       await pair.client.callTool({
@@ -81,13 +81,11 @@ describe("create_app_from_jdl elicitation", () => {
       assert.equal(pair.calls(), 1, "expected exactly one elicitation request");
       assert.deepEqual(
         Object.keys(pair.lastProperties() ?? {}).sort(),
-        ["authentication", "clientFramework", "database"],
+        ["authentication", "clientFramework"],
       );
 
       // The applied JDL (persisted as app.jdl) carries the injected config lines.
       const applied = await readFile(path.join(tmp.path, "app.jdl"), "utf8");
-      assert.match(applied, /databaseType sql/);
-      assert.match(applied, /prodDatabaseType postgresql/);
       assert.match(applied, /authenticationType jwt/);
       assert.match(applied, /clientFramework angular/);
     } finally {
@@ -126,8 +124,11 @@ describe("create_app_from_jdl elicitation", () => {
       const res = (await pair.client.callTool({
         name: "create_app_from_jdl",
         arguments: { workingDirectory: tmp.path, jdl: PARTIAL_JDL },
-      })) as { isError?: boolean };
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
       assert.equal(res.isError, true);
+      const text = res.content.map((c) => c.text ?? "").join("\n");
+      assert.match(text, /authenticationType jwt/);
+      assert.match(text, /clientFramework angular/);
       const remaining = await readdir(tmp.path);
       assert.equal(remaining.length, 0, "cancel must not write the JDL or generate anything");
     } finally {

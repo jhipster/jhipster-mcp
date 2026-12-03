@@ -10,7 +10,6 @@ import {
   configLinesFromAnswers,
   injectConfigLines,
   type ElicitableConfigKey,
-  DATABASE_OPTIONS,
   AUTH_OPTIONS,
   CLIENT_OPTIONS,
 } from "../jdl/builders.js";
@@ -20,17 +19,18 @@ const ELICIT_FIELDS: Record<
   ElicitableConfigKey,
   { title: string; description: string; options: readonly string[] }
 > = {
-  database: {
-    title: "Database",
-    description: "Production database (SQL options also set H2 for dev). 'none' for no database.",
-    options: DATABASE_OPTIONS,
-  },
   authentication: { title: "Authentication", description: "Authentication mechanism.", options: AUTH_OPTIONS },
   clientFramework: { title: "Client framework", description: "Front-end framework ('none' = API only).", options: CLIENT_OPTIONS },
 };
 
+/** The config line that answers each question, with JHipster's default as the example. */
+const MISSING_LINE: Record<ElicitableConfigKey, string> = {
+  authentication: "authenticationType jwt (or oauth2, session)",
+  clientFramework: "clientFramework angular (or react, vue, no)",
+};
+
 /**
- * When the app config omits database/auth/client and the client supports
+ * When the app config omits authentication or client framework and the client supports
  * elicitation, ask the user to fill them in. Returns the (possibly augmented)
  * JDL, or `{ cancelled: true }` if the user cancelled. Degrades silently to the
  * original JDL when elicitation is unsupported, declined, or errors — so
@@ -39,7 +39,7 @@ const ELICIT_FIELDS: Record<
 async function elicitMissingConfig(
   server: McpServer,
   jdl: string,
-): Promise<{ jdl: string } | { cancelled: true }> {
+): Promise<{ jdl: string } | { cancelled: true; missing: ElicitableConfigKey[] }> {
   const { appBlockCount, hasConfigBlock, missing } = analyzeAppConfig(jdl);
   // Only act on a single-application JDL with a config block and real gaps.
   if (appBlockCount !== 1 || !hasConfigBlock || missing.length === 0) return { jdl };
@@ -56,7 +56,7 @@ async function elicitMissingConfig(
       message: `This JDL's application config doesn't specify ${missing.join(", ")}. Pick values to set them, or decline to let JHipster use its defaults.`,
       requestedSchema: { type: "object", properties },
     });
-    if (res.action === "cancel") return { cancelled: true };
+    if (res.action === "cancel") return { cancelled: true, missing };
     if (res.action === "accept" && res.content) {
       const answers = res.content as Partial<Record<ElicitableConfigKey, string>>;
       return { jdl: injectConfigLines(jdl, configLinesFromAnswers(answers)) };
@@ -147,7 +147,10 @@ export function registerCreateAppFromJdl(server: McpServer): void {
           return {
             isError: true,
             content: [
-              { type: "text", text: "Cancelled — no application was generated. Re-run with the config you want in the JDL." },
+              {
+                type: "text",
+                text: `Cancelled, so no application was generated. To skip the question, set these in the JDL's config block and run it again:\n${elicited.missing.map((k) => `  ${MISSING_LINE[k]}`).join("\n")}`,
+              },
             ],
           };
         }
