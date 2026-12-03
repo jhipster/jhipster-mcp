@@ -35,6 +35,7 @@ src/
   progress.ts         # makeProgressReporter() — streams output as progress notes
   result.ts           # toStructuredResult() + shared outputSchema (parses generator output)
   jdl/builders.ts     # pure JDL string builders + quickLintJdl, strict name validation
+  jdl/merge.ts        # splits JDL into statements; merges the project's model into incoming JDL
   tools/*.ts          # one MCP tool per file, each exports register<Name>(server)
   resources/*.ts      # one MCP resource per file, each exports register<Name>(server)
   prompts/*.ts        # one MCP prompt per file, each exports register<Name>(server)
