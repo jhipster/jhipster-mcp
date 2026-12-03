@@ -64,6 +64,16 @@ npm run test:watch  # tests in watch mode
 
 CI runs typecheck, build, and tests on every push/PR to `main` via [.github/workflows/ci.yml](.github/workflows/ci.yml) across Node 20/22/24 on Ubuntu and macOS. Architecture and conventions for contributors live in [CLAUDE.md](CLAUDE.md); the engine is also documented for users in [docs/09-how-it-works.md](docs/09-how-it-works.md).
 
+### Evals
+
+Unit tests use a fake `jhipster`, so they can't tell whether an agent can actually build an app with this server. [jhipster-mcp-evals](https://github.com/jhipster/jhipster-mcp-evals) does that: it gives Claude Code requests based on real tutorial apps, checks the result against each tutorial's JDL, then builds and tests the app. It runs on your machine with your own Claude sign-in, and no key is needed. To test a change to a tool, a prompt or the server instructions, build this checkout and run the evals against it:
+
+```bash
+npm run build
+cd ../jhipster-mcp-evals
+./run.py flickr2-add-entity --trials 3 --inherit-config --server ../jhipster-mcp
+```
+
 Quick smoke test (lists tools over stdio):
 
 ```bash
