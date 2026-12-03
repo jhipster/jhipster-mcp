@@ -8,6 +8,7 @@ import {
   buildRelationshipJdl,
   quickLintJdl,
   withTempJdlFile,
+  addImpliedDatabaseType,
   analyzeAppConfig,
   configLinesFromAnswers,
   injectConfigLines,
@@ -94,9 +95,47 @@ describe("analyzeAppConfig", () => {
     assert.deepEqual(analyzeAppConfig(onlyProd).missing, []);
   });
 
+  it("doesn't ask about the client for a microservice or a skipClient app", () => {
+    const ms = `application { config { baseName orders, applicationType microservice, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(ms).missing, []);
+    const noClient = `application { config { baseName api, skipClient true, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(noClient).missing, []);
+    const gateway = `application { config { baseName gw, applicationType gateway, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(gateway).missing, ["clientFramework"]);
+  });
+
+  it("only looks for keys inside the config block, ignoring comments and entity fields", () => {
+    const jdl = `application { config { baseName a // TODO pick authenticationType
+    } entities * }
+entity Pref { clientFramework String }`;
+    assert.deepEqual(analyzeAppConfig(jdl).missing.sort(), ["authentication", "clientFramework"]);
+  });
+
   it("counts multiple application blocks (microservices)", () => {
     const jdl = `application { config { baseName gw } } application { config { baseName svc } }`;
     assert.equal(analyzeAppConfig(jdl).appBlockCount, 2);
+  });
+});
+
+describe("addImpliedDatabaseType", () => {
+  it("adds databaseType for a NoSQL prodDatabaseType in each config block", () => {
+    const jdl = `application { config { baseName a, prodDatabaseType mongodb } }
+application { config { baseName b, prodDatabaseType cassandra } }`;
+    const out = addImpliedDatabaseType(jdl);
+    assert.match(out, /baseName a, prodDatabaseType mongodb/);
+    assert.match(out, /config \{\n    databaseType mongodb baseName a/);
+    assert.match(out, /config \{\n    databaseType cassandra baseName b/);
+  });
+
+  it("leaves SQL, explicit databaseType, and entity fields alone", () => {
+    for (const jdl of [
+      `application { config { baseName a, prodDatabaseType postgresql } }`,
+      `application { config { baseName a, databaseType mongodb, prodDatabaseType mongodb } }`,
+      `application { config { baseName a } }
+entity E { prodDatabaseType String }`,
+    ]) {
+      assert.equal(addImpliedDatabaseType(jdl), jdl);
+    }
   });
 });
 
