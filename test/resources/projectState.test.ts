@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile, readFile, symlink, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { registerProjectState } from "../../src/resources/projectState.js";
@@ -134,6 +134,74 @@ describe("project-state resources", () => {
       await fake.cleanup();
       await cleanup();
     }
+  });
+
+  describe("on a project whose relationships to User predate relationshipWithBuiltInEntity", () => {
+    // What JHipster 7 wrote for 21-Points
+    const points = JSON.stringify({
+      name: "Points",
+      relationships: [{ relationshipName: "user", otherEntityName: "user", relationshipType: "many-to-one" }],
+    });
+
+    async function readJdl(dir: string): Promise<string> {
+      const fake = await installFakeJhipster();
+      const { client, close } = await createMcpPair(registerProjectState);
+      // The fake exports the entity file it was given, so the test sees what export-jdl read
+      process.env.FAKE_JHIPSTER_EXPORT_FROM = ".jhipster/Points.json";
+      try {
+        return firstText(await client.readResource({ uri: uri("jdl", dir) }));
+      } finally {
+        delete process.env.FAKE_JHIPSTER_EXPORT_FROM;
+        await close();
+        fake.restorePath();
+        await fake.cleanup();
+      }
+    }
+
+    it("marks them as built in for export-jdl without changing the project", async () => {
+      const { dir, cleanup } = await makeProject();
+      try {
+        await writeFile(path.join(dir, ".yo-rc.json"), "{}", "utf8");
+        await mkdir(path.join(dir, ".jhipster"));
+        await writeFile(path.join(dir, ".jhipster", "Points.json"), points, "utf8");
+        assert.match(await readJdl(dir), /"relationshipWithBuiltInEntity": true/);
+        assert.equal(await readFile(path.join(dir, ".jhipster", "Points.json"), "utf8"), points);
+      } finally {
+        await cleanup();
+      }
+    });
+
+    it("doesn't write through a symlinked .jhipster folder", async () => {
+      const { dir, cleanup } = await makeProject();
+      try {
+        const shared = path.join(dir, "shared-entities");
+        const app = path.join(dir, "app");
+        await mkdir(shared);
+        await mkdir(app);
+        await writeFile(path.join(shared, "Points.json"), points, "utf8");
+        await symlink(shared, path.join(app, ".jhipster"));
+        await writeFile(path.join(app, ".yo-rc.json"), "{}", "utf8");
+        assert.match(await readJdl(app), /"relationshipWithBuiltInEntity": true/);
+        assert.equal(await readFile(path.join(shared, "Points.json"), "utf8"), points);
+      } finally {
+        await cleanup();
+      }
+    });
+
+    it("still exports when the entity files are read-only", async () => {
+      const { dir, cleanup } = await makeProject();
+      const file = path.join(dir, ".jhipster", "Points.json");
+      try {
+        await writeFile(path.join(dir, ".yo-rc.json"), "{}", "utf8");
+        await mkdir(path.join(dir, ".jhipster"));
+        await writeFile(file, points, "utf8");
+        await chmod(file, 0o444);
+        assert.match(await readJdl(dir), /"relationshipWithBuiltInEntity": true/);
+      } finally {
+        await chmod(file, 0o644).catch(() => {});
+        await cleanup();
+      }
+    });
   });
 
   it("rejects a relative dir parameter", async () => {

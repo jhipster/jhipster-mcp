@@ -43,7 +43,7 @@ JDL-applying tools build their JDL string, then call `applyJdl()`, which branche
 - **Persist (normal):** write the `.jdl` file into the `workingDirectory` and run `jhipster jdl <file> --force --skip-git`.
 - **Dry run / validate:** call `runJdlIsolated()` — make a temp dir, copy the project's `.yo-rc.json` + `.jhipster/` in for context, write `preview.jdl`, run `jhipster jdl preview.jdl --force --skip-git --skip-install` **there**, parse the output, and delete the temp dir.
 
-Because JHipster 9's own `--dry-run` still writes files, **isolation is the only honest "no-write" preview** — see [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag). A third helper, `exportJdlIsolated()`, backs the `jhipster://project/jdl` resource the same way: it runs `export-jdl` in a temp copy so reading your model never mutates it.
+Because JHipster 9's own `--dry-run` still writes files, **isolation is the only honest "no-write" preview** — see [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag). A third helper, `exportJdlIsolated()`, backs the `jhipster://project/jdl` resource the same way: it runs `export-jdl` in a temp copy so reading your model never mutates it. Before exporting, `markBuiltInRelationships()` flags relationships to User or Authority as built in when the entity file predates JHipster 8 and doesn't say so, since export-jdl drops relationships to entities it can't find. It edits only the temp copy, which is copied with symlinks resolved, so the change can't reach the project.
 
 ## Parsing into structured output (`result.ts`)
 
