@@ -148,7 +148,7 @@ Applies a JDL option line such as `paginate * with pagination`.
 
 ### `generate_ci_cd`
 
-Runs `jhipster ci-cd --ci-cd=<provider>`.
+Runs `jhipster ci-cd <provider> --force --defaults`.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|

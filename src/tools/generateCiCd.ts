@@ -40,9 +40,9 @@ export function registerGenerateCiCd(server: McpServer): void {
         cwd: workingDirectory,
         args: [
           "ci-cd",
-          `--ci-cd=${pipeline}`,
+          pipeline,
           "--force",
-          "--skip-git",
+          "--defaults",
           ...extraArgs,
         ],
         onData: makeProgressReporter(extra),

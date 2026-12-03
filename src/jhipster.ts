@@ -57,6 +57,8 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env, CI: "true" },
       shell: false,
+      // A prompt with nothing to answer it fails at once instead of waiting for the timeout
+      stdio: ["ignore", "pipe", "pipe"],
     });
 
     let stdout = "";

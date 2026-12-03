@@ -97,6 +97,25 @@ describe("runJhipster", () => {
     }
   });
 
+  it("fails at once when the generator prompts, instead of waiting for an answer", async () => {
+    const fake = await installFakeJhipster();
+    try {
+      const started = Date.now();
+      const result = await runJhipster({
+        cwd: tmp.path,
+        args: ["languages"],
+        env: { FAKE_JHIPSTER_PROMPT: "Would you like to enable internationalization support?" },
+        timeoutMs: 10_000,
+      });
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /prompt closed/);
+      assert.ok(Date.now() - started < 5_000, "runJhipster waited for an answer to the prompt");
+    } finally {
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  });
+
   it("propagates a non-zero exit code and captures stderr", async () => {
     const fake = await installFakeJhipster();
     try {

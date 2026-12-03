@@ -23,6 +23,26 @@ const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
 
+// Reject options JHipster 9.4 rejects, with its error message
+const unknown = args.find(
+  a => a.startsWith("--ci-cd=") || (a === "--skip-git" && ["ci-cd", "export-jdl"].includes(args[0])),
+);
+if (unknown) {
+  process.stderr.write("error: unknown option '" + unknown + "'\\n");
+  process.exit(1);
+}
+// FAKE_JHIPSTER_PROMPT: ask a question and wait for an answer on stdin, as a generator prompt does
+if (process.env.FAKE_JHIPSTER_PROMPT) {
+  process.stdout.write("? " + process.env.FAKE_JHIPSTER_PROMPT + "\\n");
+  process.stdin.on("data", () => process.exit(0));
+  process.stdin.on("end", () => {
+    process.stderr.write("prompt closed\\n");
+    process.exit(1);
+  });
+  process.stdin.on("error", () => process.exit(1));
+  return;
+}
+
 // export-jdl <file>: write a JDL file so the upgrade preview can regenerate from it.
 if (args[0] === "export-jdl" && args[1]) {
   fs.writeFileSync(path.resolve(process.cwd(), args[1]), process.env.FAKE_JHIPSTER_EXPORT_JDL || "application {}\\n");
