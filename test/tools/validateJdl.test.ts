@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { registerValidateJdl } from "../../src/tools/validateJdl.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
 import { installFakeJhipster } from "../helpers/fakeJhipster.js";
@@ -71,6 +72,7 @@ describe("validate_jdl tool", () => {
     const fake = await installFakeJhipster();
     const { client, close } = await createMcpPair(registerValidateJdl);
     try {
+      await writeFile(path.join(tmp.path, ".yo-rc.json"), "{}");
       const res = await client.callTool({
         name: "validate_jdl",
         arguments: {
@@ -107,6 +109,119 @@ describe("validate_jdl tool", () => {
       assert.match(getText(res), /does not exist/);
     } finally {
       await close();
+    }
+  });
+});
+
+describe("validate_jdl with entity-only JDL", () => {
+  const ENTITY = "entity Points {\n  date LocalDate required\n}";
+
+  async function validate(args: Record<string, unknown>): Promise<string> {
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_ECHO_JDL = "1";
+    const { client, close } = await createMcpPair(registerValidateJdl);
+    try {
+      const res = await client.callTool({ name: "validate_jdl", arguments: args });
+      const line = /\[fake-jhipster\] jdl=(".*")/.exec(getText(res as never))?.[1];
+      assert.ok(line, getText(res as never));
+      return JSON.parse(line!) as string;
+    } finally {
+      delete process.env.FAKE_JHIPSTER_ECHO_JDL;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  }
+
+  it("checks it inside a throwaway application when there's no project", async () => {
+    const jdl = await validate({ jdl: ENTITY });
+    assert.match(jdl, /^application \{\n  config \{\n    baseName preview\n  \}\n  entities \*\n\}/);
+    assert.match(jdl, /entity Points \{/);
+  });
+
+  it("checks it against the project's entities when given a project", async () => {
+    const tmp = await makeTempDir();
+    try {
+      await writeFile(path.join(tmp.path, ".yo-rc.json"), JSON.stringify({ "generator-jhipster": { baseName: "health" } }));
+      await mkdir(path.join(tmp.path, ".jhipster"));
+      await writeFile(path.join(tmp.path, ".jhipster", "Weight.json"), "{}");
+      process.env.FAKE_JHIPSTER_EXPORT_JDL = "application {\n  config {\n    baseName health\n  }\n}\n\nentity Weight {\n  weight Double\n}\n";
+      const jdl = await validate({
+        jdl: "relationship ManyToOne {\n  Weight{user(login)} to User with builtInEntity\n}",
+        workingDirectory: tmp.path,
+      });
+      assert.doesNotMatch(jdl, /application \{/);
+      assert.match(jdl, /entity Weight \{/);
+      assert.match(jdl, /Weight\{user\(login\)\} to User/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
+      await tmp.cleanup();
+    }
+  });
+
+  it("refuses entity-only JDL with a folder that isn't a JHipster project", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerValidateJdl);
+    try {
+      const res = await client.callTool({
+        name: "validate_jdl",
+        arguments: { jdl: "entity Invoice { total BigDecimal }", workingDirectory: tmp.path },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /No \.yo-rc\.json in .*, so it isn't a JHipster project/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("names the project entities it merged in", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = "entity Points {\n  date LocalDate\n}\n";
+    const { client, close } = await createMcpPair(registerValidateJdl);
+    try {
+      await writeFile(path.join(tmp.path, ".yo-rc.json"), "{}");
+      await mkdir(path.join(tmp.path, ".jhipster"));
+      await writeFile(path.join(tmp.path, ".jhipster", "Points.json"), "{}");
+      const res = await client.callTool({
+        name: "validate_jdl",
+        arguments: { jdl: "relationship ManyToOne {\n  Points{user(login)} to User with builtInEntity\n}", workingDirectory: tmp.path },
+      });
+      assert.match(getText(res as never), /Included the project's existing entities \(Points\)/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("validates without the project's entities, and says so, when they can't be exported", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_FAIL_ON = "export-jdl";
+    const { client, close } = await createMcpPair(registerValidateJdl);
+    try {
+      await writeFile(path.join(tmp.path, ".yo-rc.json"), "{}");
+      await mkdir(path.join(tmp.path, ".jhipster"));
+      await writeFile(path.join(tmp.path, ".jhipster", "Points.json"), "{}");
+      const res = await client.callTool({
+        name: "validate_jdl",
+        arguments: { jdl: "entity Tag { name String }", workingDirectory: tmp.path },
+      });
+      assert.notEqual((res as { isError?: boolean }).isError, true, getText(res as never));
+      assert.match(getText(res as never), /Validated without the project's existing entities/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_FAIL_ON;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
     }
   });
 });

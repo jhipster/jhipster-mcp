@@ -18,6 +18,7 @@ export interface FakeJhipster {
  *   - with FAKE_JHIPSTER_PROMPT, asks that question and, when stdin closes, fails like inquirer does
  *   - with FAKE_JHIPSTER_SPLIT_UTF8, writes "█" to stdout and stderr split across two writes
  *   - with FAKE_JHIPSTER_STDERR_FLOOD, writes to stderr until it's killed
+ *   - with FAKE_JHIPSTER_LIST_CWD, prints every file under cwd as `[fake-jhipster] files=[...]`
  *   - with FAKE_JHIPSTER_FAIL_ON=<subcommand>, exits 1 for that subcommand only
  *   - with FAKE_JHIPSTER_JSON_ONLY_WRITE, writes files as FAKE_JHIPSTER_WRITE does, but only on a --json-only run
  */
@@ -73,6 +74,23 @@ if (process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE && args.includes("--json-only")) {
   for (const [rel, content] of JSON.parse(process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE)) {
     fs.writeFileSync(path.resolve(process.cwd(), rel), content);
   }
+}
+// FAKE_JHIPSTER_ECHO_JDL: print the JDL file "jhipster jdl <file>" was given.
+if (args[0] === "jdl" && process.env.FAKE_JHIPSTER_ECHO_JDL) {
+  process.stdout.write("[fake-jhipster] jdl=" + JSON.stringify(fs.readFileSync(path.resolve(process.cwd(), args[1]), "utf8")) + "\\n");
+}
+// FAKE_JHIPSTER_LIST_CWD: print every file under cwd, so a test can see what was copied there
+if (process.env.FAKE_JHIPSTER_LIST_CWD) {
+  const files = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else files.push(path.relative(process.cwd(), full).split(path.sep).join("/"));
+    }
+  };
+  walk(process.cwd());
+  process.stdout.write("[fake-jhipster] files=" + JSON.stringify(files.sort()) + "\\n");
 }
 // FAKE_JHIPSTER_WRITE = JSON array of [relpath, content]; written into cwd (simulates generation).
 if (process.env.FAKE_JHIPSTER_WRITE) {
