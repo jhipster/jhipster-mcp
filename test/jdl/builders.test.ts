@@ -8,6 +8,7 @@ import {
   buildRelationshipJdl,
   quickLintJdl,
   checkConfigValues,
+  stripJdlComments,
   withTempJdlFile,
   analyzeAppConfig,
   configLinesFromAnswers,
@@ -361,5 +362,48 @@ describe("checkConfigValues", () => {
   it("accepts valid values, on one line or several, and ignores entities", () => {
     assert.deepEqual(checkConfigValues('application { config { baseName a databaseType "mongodb" buildTool gradle } }'), []);
     assert.deepEqual(checkConfigValues("application {\n  config {\n    clientFramework vue\n  }\n}\nentity Tool {\n  buildTool String\n}"), []);
+  });
+
+  it("accepts angularX, which JHipster rewrites to angular", () => {
+    assert.deepEqual(checkConfigValues("application { config { baseName a clientFramework angularX } }"), []);
+  });
+
+  it("ignores comments that mention a key or a config block", () => {
+    const jdl = [
+      "// config { databaseType postgresql }",
+      "application {",
+      "  config {",
+      "    baseName a",
+      "    // buildTool is maven unless you pick gradle",
+      "    /* applicationType defaults to monolith */",
+      "    // see {docs}",
+      "    buildTool gradle",
+      "  }",
+      "}",
+    ].join("\n");
+    assert.deepEqual(checkConfigValues(jdl), []);
+  });
+
+  it("checks every occurrence of a key, including one after a commented-out value", () => {
+    const issues = checkConfigValues("application { config {\n // databaseType mongodb\n // see {docs}\n databaseType postgresql } }");
+    assert.equal(issues.length, 1);
+    assert.match(issues[0]!, /^databaseType postgresql /);
+    assert.equal(checkConfigValues("application { config { buildTool maven buildTool ant } }").length, 1);
+  });
+
+  it("lets quickLintJdl pass blueprint values when the JDL or project declares a blueprint", () => {
+    const jdl = "application { config { baseName a blueprints [generator-jhipster-svelte] clientFramework svelte } }";
+    assert.equal(checkConfigValues(jdl).length, 1);
+    assert.deepEqual(quickLintJdl(jdl), []);
+    const plain = "application { config { baseName a clientFramework svelte } }";
+    assert.match(quickLintJdl(plain).join(), /clientFramework svelte/);
+    assert.deepEqual(quickLintJdl(plain, { projectUsesBlueprints: true }), []);
+  });
+});
+
+describe("stripJdlComments", () => {
+  it("blanks comments but keeps strings, pattern regexes and line breaks", () => {
+    assert.equal(stripJdlComments('a // b\nc /* d\ne */ f'), "a \nc     \n     f");
+    assert.equal(stripJdlComments('jhiPrefix "x//y" name String pattern(/^a\\/\\/*$/)'), 'jhiPrefix "x//y" name String pattern(/^a\\/\\/*$/)');
   });
 });

@@ -23,8 +23,8 @@ export interface RunOptions {
   onData?: (chunk: string, stream: "stdout" | "stderr") => void;
   /** Run a specific generator version via npx, overriding the global/pinned binary (used by the upgrade preview). */
   generatorVersion?: string;
-  /** Allow --help and -h, which print usage and generate nothing (only run_jhipster, where asking for help makes sense). */
-  allowHelp?: boolean;
+  /** Allow --help, -h, --version and -V, which print text and generate nothing (only run_jhipster, where asking makes sense). */
+  allowInfoFlags?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
@@ -41,16 +41,30 @@ export async function assertDirectoryExists(dir: string): Promise<void> {
   }
 }
 
+const INFO_FLAGS = new Set(["--help", "-h", "--version", "-V"]);
+
+/**
+ * Throw when the args ask JHipster for its usage or version. JHipster then prints it, generates nothing and exits 0,
+ * so a generating tool would report success without writing anything.
+ */
+export function assertNoInfoFlags(args: readonly string[], source = "extraArgs"): void {
+  const flag = args.find((a) => INFO_FLAGS.has(a));
+  if (flag) {
+    throw new Error(`Nothing was generated. ${flag} only prints JHipster's ${flag === "--help" || flag === "-h" ? "usage" : "version"}, so leave it out of ${source}.`);
+  }
+}
+
 export async function runJhipster(opts: RunOptions): Promise<RunResult> {
-  if (!opts.allowHelp && opts.args.some((a) => a === "--help" || a === "-h")) {
-    throw new Error("Nothing was generated. --help only prints JHipster's usage, so leave it out of extraArgs.");
+  const cfg = getConfig();
+  if (!opts.allowInfoFlags) {
+    assertNoInfoFlags(opts.args);
+    assertNoInfoFlags(cfg.defaultArgs, "JHIPSTER_MCP_DEFAULT_ARGS");
   }
   await assertDirectoryExists(opts.cwd);
 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBuffer = opts.maxBufferBytes ?? DEFAULT_MAX_BUFFER;
 
-  const cfg = getConfig();
   const { command, prefixArgs } = opts.generatorVersion
     ? jhipsterCommandForVersion(opts.generatorVersion)
     : jhipsterCommand(cfg);

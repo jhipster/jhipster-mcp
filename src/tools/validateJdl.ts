@@ -3,10 +3,10 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { formatRunResult } from "../jhipster.js";
 import { makeProgressReporter } from "../progress.js";
-import { runJdlIsolated } from "../apply.js";
+import { projectUsesBlueprints, runJdlIsolated } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
-import { quickLintJdl } from "../jdl/builders.js";
+import { checkConfigValues, quickLintJdl } from "../jdl/builders.js";
 
 const inputShape = {
   jdl: z.string().min(1).describe("JDL source to validate."),
@@ -24,7 +24,7 @@ export function registerValidateJdl(server: McpServer): void {
     {
       title: "Validate JDL without generating",
       description:
-        "Checks JDL for errors without modifying any project. Runs a fast local structural lint (empty input, unbalanced braces), then generates from the JDL in an isolated throwaway directory (copying the project's config/entities for context when given) and discards it, so syntax/semantic errors surface before a real generation.",
+        "Checks JDL for errors without modifying any project. Runs a fast local lint (empty input, unbalanced braces, and values JHipster doesn't accept for applicationType, authenticationType, databaseType, clientFramework and buildTool; when the JDL or project declares blueprints, those values only warn), then generates from the JDL in an isolated throwaway directory (copying the project's config/entities for context when given) and discards it, so syntax/semantic errors surface before a real generation.",
       inputSchema: inputShape,
       outputSchema: structuredOutputShape,
       annotations: {
@@ -35,7 +35,9 @@ export function registerValidateJdl(server: McpServer): void {
     },
     async ({ jdl, workingDirectory }, extra) => {
       // 1. Fast local lint — no spawn, works even when the CLI is unavailable.
-      const lintIssues = quickLintJdl(jdl);
+      if (workingDirectory) assertWithinRoot(workingDirectory);
+      const usesBlueprints = workingDirectory !== undefined && (await projectUsesBlueprints(workingDirectory));
+      const lintIssues = quickLintJdl(jdl, { projectUsesBlueprints: usesBlueprints });
       if (lintIssues.length > 0) {
         return {
           isError: true,
@@ -45,7 +47,6 @@ export function registerValidateJdl(server: McpServer): void {
 
       // 2. Validate by generating in an isolated copy (never touches the project).
       if (workingDirectory) {
-        assertWithinRoot(workingDirectory);
         try {
           await access(workingDirectory, constants.F_OK);
         } catch {
@@ -65,12 +66,14 @@ export function registerValidateJdl(server: McpServer): void {
       });
 
       const ok = result.exitCode === 0;
+      // quickLintJdl lets these through when blueprints are declared, since a blueprint can add its own values.
+      const warnings = checkConfigValues(jdl).map((issue) => `Warning: ${issue} A declared blueprint may accept it.`);
       return {
         isError: !ok,
         content: [
           {
             type: "text",
-            text: `${ok ? "JDL is valid (generated cleanly in an isolated copy)." : "JDL validation failed."}\n\n${formatRunResult(result)}`,
+            text: `${warnings.length ? `${warnings.join("\n")}\n\n` : ""}${ok ? "JDL is valid (generated cleanly in an isolated copy)." : "JDL validation failed."}\n\n${formatRunResult(result)}`,
           },
         ],
         structuredContent: toStructuredResult(result, { jdl, dryRun: true }),

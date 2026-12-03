@@ -2,7 +2,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
-import { applyJdl, formatApplyResult } from "../apply.js";
+import { applyJdl, formatApplyResult, preflightJdl } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import {
@@ -99,7 +99,7 @@ const inputShape = {
     .array(z.string())
     .default([])
     .describe(
-      "Additional flags forwarded to `jhipster jdl` (e.g. ['--skip-install']).",
+      "Additional flags forwarded to `jhipster jdl` (e.g. ['--skip-install']). --help, -h, --version and -V are refused, since they generate nothing.",
     ),
 };
 
@@ -121,6 +121,8 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     },
     async ({ workingDirectory, jdl, jdlFilename, dryRun, blueprints, extraArgs }, extra) => {
       assertWithinRoot(workingDirectory);
+      // Refuse bad config values before asking the user anything.
+      await preflightJdl({ workingDirectory, jdl, blueprints, extraArgs });
       await mkdir(workingDirectory, { recursive: true });
       const entries = await readdir(workingDirectory);
       const allowList = new Set([".git", ".DS_Store"]);

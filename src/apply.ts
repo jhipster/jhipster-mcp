@@ -1,9 +1,9 @@
 import { writeFile, readFile, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
+import { runJhipster, formatRunResult, assertNoInfoFlags, type RunResult } from "./jhipster.js";
 import { parseFileChanges, summarizeChanges } from "./result.js";
-import { buildBlueprintsArgs, checkConfigValues } from "./jdl/builders.js";
+import { buildBlueprintsArgs, checkConfigValues, jdlDeclaresBlueprints } from "./jdl/builders.js";
 import { assertWithinRoot } from "./config.js";
 import type { OnData } from "./progress.js";
 
@@ -44,6 +44,48 @@ export interface ApplyJdlResult extends RunResult {
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
   backupPath?: string;
+  /** Config values core JHipster doesn't accept, let through because a blueprint is in use. */
+  warnings?: string[];
+}
+
+/** Whether a blueprint is passed, named in extraArgs, declared in the JDL, or recorded in the project's .yo-rc.json. */
+async function usesBlueprints(opts: PreflightOptions): Promise<boolean> {
+  if ((opts.blueprints ?? []).some((b) => b.trim().length > 0)) return true;
+  if ((opts.extraArgs ?? []).some((a) => /^--blueprints?(=|$)/.test(a))) return true;
+  return jdlDeclaresBlueprints(opts.jdl) || (await projectUsesBlueprints(opts.workingDirectory));
+}
+
+/** Whether the project's .yo-rc.json records any blueprints. */
+export async function projectUsesBlueprints(dir: string): Promise<boolean> {
+  try {
+    const yoRc = JSON.parse(await readFile(path.join(dir, ".yo-rc.json"), "utf8"));
+    const blueprints = yoRc?.["generator-jhipster"]?.blueprints;
+    return Array.isArray(blueprints) && blueprints.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export interface PreflightOptions {
+  workingDirectory: string;
+  jdl: string;
+  blueprints?: string[];
+  extraArgs?: string[];
+}
+
+/**
+ * Checks that run before anything is written: no `--help` or `--version` in extraArgs, and config values core
+ * JHipster accepts. Throws when a check fails. When a blueprint is in use, config value problems come back as
+ * warnings instead, since a blueprint can add its own values.
+ */
+export async function preflightJdl(opts: PreflightOptions): Promise<string[]> {
+  assertNoInfoFlags(opts.extraArgs ?? []);
+  const issues = checkConfigValues(opts.jdl);
+  if (issues.length === 0) return [];
+  if (await usesBlueprints(opts)) {
+    return issues.map((issue) => `Warning: ${issue} Generating anyway, since a blueprint is in use and may accept it.`);
+  }
+  throw new Error(`Nothing was generated.\n${issues.join("\n")}`);
 }
 
 /**
@@ -202,8 +244,7 @@ export async function regenerateProjectIsolated(opts: {
  */
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
-  const configIssues = checkConfigValues(opts.jdl);
-  if (configIssues.length) throw new Error(`Nothing was generated.\n${configIssues.join("\n")}`);
+  const warnings = await preflightJdl(opts);
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];
 
@@ -218,6 +259,7 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       ...result,
       jdlPath: path.join(opts.workingDirectory, opts.filename),
       dryRun: true,
+      warnings,
     };
   }
 
@@ -232,7 +274,7 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
     args: ["jdl", opts.filename, ...BASE_ARGS, ...extraArgs],
     onData: opts.onData,
   });
-  return { ...result, jdlPath, dryRun: false, backupPath };
+  return { ...result, jdlPath, dryRun: false, backupPath, warnings };
 }
 
 /**
@@ -260,5 +302,7 @@ export function formatApplyResult(
       `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
     : "";
 
-  return `${note}${body}\n\n${summary}${backup}`;
+  const warnings = result.warnings?.length ? `${result.warnings.join("\n")}\n\n` : "";
+
+  return `${warnings}${note}${body}\n\n${summary}${backup}`;
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { assertDirectoryExists, formatRunResult, runJhipster } from "../src/jhipster.js";
+import { resetConfigForTest } from "../src/config.js";
 import { installFakeJhipster, withEmptyPath, type FakeJhipster } from "./helpers/fakeJhipster.js";
 import { makeTempDir, type TempDir } from "./helpers/tmpdir.js";
 
@@ -113,11 +114,22 @@ describe("runJhipster", () => {
       await fake.cleanup();
     }
   });
-});
 
-describe("runJhipster", () => {
-  it("refuses --help unless asked to allow it, since it generates nothing", async () => {
+  it("refuses --help and --version unless asked to allow them, since they generate nothing", async () => {
     await assert.rejects(runJhipster({ cwd: tmpdir(), args: ["ci-cd", "--help"] }), /--help only prints JHipster's usage/);
     await assert.rejects(runJhipster({ cwd: tmpdir(), args: ["jdl", "app.jdl", "-h"] }), /leave it out of extraArgs/);
+    await assert.rejects(runJhipster({ cwd: tmpdir(), args: ["ci-cd", "--version"] }), /--version only prints JHipster's version/);
+    await assert.rejects(runJhipster({ cwd: tmpdir(), args: ["jdl", "app.jdl", "-V"] }), /-V only prints/);
+  });
+
+  it("refuses --version in JHIPSTER_MCP_DEFAULT_ARGS", async () => {
+    process.env.JHIPSTER_MCP_DEFAULT_ARGS = "--skip-install --version";
+    resetConfigForTest();
+    try {
+      await assert.rejects(runJhipster({ cwd: tmpdir(), args: ["ci-cd"] }), /leave it out of JHIPSTER_MCP_DEFAULT_ARGS/);
+    } finally {
+      delete process.env.JHIPSTER_MCP_DEFAULT_ARGS;
+      resetConfigForTest();
+    }
   });
 });

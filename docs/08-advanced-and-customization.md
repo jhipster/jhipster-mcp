@@ -40,13 +40,13 @@ Notes:
 
 ## Forward extra flags with `extraArgs`
 
-`create_app_from_jdl`, `import_jdl`, and `generate_ci_cd` accept an `extraArgs` array that's passed straight through to the underlying `jhipster` command. Use it for generator flags this server doesn't model explicitly:
+`create_app_from_jdl`, `import_jdl`, and `generate_ci_cd` accept an `extraArgs` array that's passed through to the underlying `jhipster` command. Use it for generator flags this server doesn't model explicitly:
 
 > Create the app in `/tmp/shop` but skip the npm install — pass `--skip-install`.
 
 → `create_app_from_jdl` with `extraArgs: ["--skip-install"]`.
 
-Common picks: `--skip-install`, `--skip-client`, `--skip-server`. For blueprints, prefer the dedicated `blueprints` parameter below over `extraArgs`.
+Common picks: `--skip-install`, `--skip-client`, `--skip-server`. `--help`, `-h`, `--version` and `-V` are refused, since JHipster only prints text for them and generates nothing; ask `run_jhipster` for help instead. For blueprints, prefer the dedicated `blueprints` parameter below over `extraArgs`.
 
 ## Blueprints
 
@@ -61,6 +61,7 @@ Common picks: `--skip-install`, `--skip-client`, `--skip-server`. For blueprints
 - Names are **validated** (npm-package shape) so they can't smuggle in extra CLI flags or shell characters.
 - It flows into a **dry run** too, so you can preview a blueprint generation.
 - **You must install the blueprint** where `jhipster` runs (e.g. `npm i -g generator-jhipster-kotlin`); this server only passes the flag. After the app is first created with a blueprint, it's recorded in `.yo-rc.json` and applied automatically on later runs — so you usually only need `blueprints` at creation time.
+- A blueprint can add config values core JHipster doesn't know, such as `clientFramework svelte`. When a blueprint is passed, declared in the JDL's `blueprints [...]`, or recorded in `.yo-rc.json`, the config value check warns about them instead of refusing.
 
 ## Upgrading your JHipster version
 
