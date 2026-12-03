@@ -23,7 +23,9 @@ const inputShape = {
   dockerRepositoryName: z
     .string()
     .optional()
-    .describe("Docker registry/repository prefix for the built images (e.g. 'mydockerhubuser')."),
+    .describe(
+      "Kubernetes only: registry/repository prefix for the images the manifests pull (e.g. 'mydockerhubuser'). Docker Compose runs the locally built images, so it ignores this.",
+    ),
   monitoring: z
     .enum(["no", "prometheus"])
     .optional()
