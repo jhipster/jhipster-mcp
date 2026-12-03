@@ -94,6 +94,35 @@ export async function copyProjectContext(src: string, dest: string): Promise<voi
 }
 
 /**
+ * Entities generated before JHipster 8 don't record `relationshipWithBuiltInEntity` on relationships to User (or
+ * Authority), and `jhipster export-jdl` drops any relationship to an entity it can't find. Applying that JDL would
+ * delete those relationships. A relationship whose target isn't one of the project's entities can only be to a
+ * built-in one, so mark it as such in `dir`, a temp copy of the project's context.
+ */
+export async function markBuiltInRelationships(dir: string): Promise<void> {
+  const entitiesDir = path.join(dir, ".jhipster");
+  const files = (await readdir(entitiesDir).catch(() => [] as string[])).filter((f) => f.endsWith(".json"));
+  const names = new Set(files.map((f) => f.slice(0, -".json".length).toLowerCase()));
+  for (const file of files) {
+    const filePath = path.join(entitiesDir, file);
+    let entity: { relationships?: Array<{ otherEntityName?: string; relationshipWithBuiltInEntity?: boolean }> };
+    try {
+      entity = JSON.parse(await readFile(filePath, "utf8"));
+    } catch {
+      continue;
+    }
+    let changed = false;
+    for (const r of entity.relationships ?? []) {
+      if (r.otherEntityName && !names.has(r.otherEntityName.toLowerCase()) && r.relationshipWithBuiltInEntity === undefined) {
+        r.relationshipWithBuiltInEntity = true;
+        changed = true;
+      }
+    }
+    if (changed) await writeFile(filePath, JSON.stringify(entity, null, 2), "utf8");
+  }
+}
+
+/**
  * Run `jhipster jdl` for the given JDL in an isolated temp directory and discard
  * it afterwards. Used for dry-run previews and validation so nothing in the real
  * project changes. The project's config/entities are copied in first (if present)
@@ -139,6 +168,7 @@ export async function exportJdlIsolated(contextDir: string): Promise<{ jdl: stri
   const tempDir = await mkdtemp(path.join(tmpdir(), "jhipster-mcp-export-"));
   try {
     await copyProjectContext(contextDir, tempDir);
+    await markBuiltInRelationships(tempDir);
     const outFile = "export.jdl";
     const result = await runJhipster({
       cwd: tempDir,
@@ -191,6 +221,7 @@ async function regenerateInto(
   opts: { contextDir: string; generatorVersion?: string; onData?: OnData },
 ): Promise<RegenResult> {
   await copyProjectContext(opts.contextDir, dir);
+  await markBuiltInRelationships(dir);
   const jdlFile = "upgrade-preview.jdl";
 
   const exportResult = await runJhipster({
