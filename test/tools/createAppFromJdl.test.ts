@@ -85,7 +85,9 @@ describe("create_app_from_jdl tool", () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     process.env.FAKE_JHIPSTER_FILELINES = "   create src/A.java|   create src/B.java";
-    process.env.FAKE_JHIPSTER_STDERR = "WARNING! The paginate option is deprecated, please use pagination instead.\n";
+    process.env.FAKE_JHIPSTER_STDERR =
+      "WARNING! The paginate option is deprecated, please use pagination instead.\n" +
+      "WARNING! Ignoring 'Preferences' definitions as it is using a built-in Entity 'user': 'otherEntityRelationshipName' is set with value 'undefined' at relationship 'user' but no back-reference was found\n";
     const { client, close } = await createMcpPair(registerCreateAppFromJdl);
     try {
       const res = await client.callTool({
@@ -93,7 +95,8 @@ describe("create_app_from_jdl tool", () => {
         arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }" },
       });
       const text = getText(res as never);
-      assert.match(text, /^Succeeded \(exit 0\)\. 2 file changes: 2 create\. 1 warning:\n- WARNING! The paginate option is deprecated, please use pagination instead\. \(Keep paginate/);
+      assert.match(text, /^Succeeded \(exit 0\)\. 2 file changes: 2 create\. 2 warnings:\n- WARNING! The paginate option is deprecated, please use pagination instead\. \(Keep paginate/);
+      assert.match(text, /no back-reference was found \(Nothing to fix: JHipster only skips adding a back-reference/);
     } finally {
       delete process.env.FAKE_JHIPSTER_FILELINES;
       delete process.env.FAKE_JHIPSTER_STDERR;
