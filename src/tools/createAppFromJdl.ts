@@ -121,8 +121,12 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     },
     async ({ workingDirectory, jdl, jdlFilename, dryRun, blueprints, extraArgs }, extra) => {
       assertWithinRoot(workingDirectory);
-      await mkdir(workingDirectory, { recursive: true });
-      const entries = await readdir(workingDirectory);
+      // A missing folder counts as empty. It's created only right before a real
+      // run, so a dry run or a cancelled prompt leaves nothing behind.
+      const entries = await readdir(workingDirectory).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") return [] as string[];
+        throw err;
+      });
       const allowList = new Set([".git", ".DS_Store"]);
       const conflicting = entries.filter((e) => !allowList.has(e));
       if (conflicting.length > 0) {
@@ -153,6 +157,7 @@ export function registerCreateAppFromJdl(server: McpServer): void {
         finalJdl = elicited.jdl;
       }
 
+      if (!dryRun) await mkdir(workingDirectory, { recursive: true });
       const result = await applyJdl({
         workingDirectory,
         jdl: finalJdl,
