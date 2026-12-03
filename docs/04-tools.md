@@ -117,8 +117,8 @@ Builds the JDL for **one** entity (with optional per-entity options) and applies
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `name` | ✅ | PascalCase entity name. |
-| `fields` | | Array of `{ name, type, validations? }`. |
-| `options` | | Per-entity options, e.g. `{ paginate: "pagination", service: "serviceClass" }`. |
+| `fields` | | Array of `{ name, type, validations? }`. Validations are `required`, `unique`, `min(n)`, `max(n)` (n may be negative or a decimal), `minlength(n)`, `maxlength(n)`, `minbytes(n)`, `maxbytes(n)` and one `pattern(/regex/)` per field, where the regex has no line breaks or `//`. |
+| `options` | | Per-entity options, e.g. `{ paginate: "pagination", service: "serviceClass", readOnly: true }`. `true` writes a unary option (`readOnly Order`) and `false` leaves it out. |
 | `dryRun` | | Preview without writing. |
 
 ### `add_relationship`
@@ -141,7 +141,7 @@ Applies a JDL option line such as `paginate * with pagination`.
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `option` | ✅ | e.g. `paginate`, `service`, `dto`, `search`, `readOnly`, `filter`. |
-| `value` | | e.g. `pagination`, `serviceClass`, `mapstruct`, `elasticsearch`. Omit for boolean-style options. |
+| `value` | | e.g. `pagination`, `serviceClass`, `mapstruct`, `elasticsearch`. A value that isn't a plain name, like `../shared`, is written as a JDL string; it can't contain `"`, line breaks or `//`. Omit it (or pass `true`) for unary options like `readOnly`; `false` is rejected, because JDL has no way to turn an option off. |
 | `entities` | | Entities to apply to; `["*"]` or omit for all. |
 | `except` | | Entities to exclude when applying to all. |
 | `dryRun` | | Preview without writing. |
@@ -170,6 +170,8 @@ Builds a declarative JDL `deployment { … }` block and applies it with `jhipste
 | `serviceDiscoveryType` | | `eureka` / `consul` / `no`. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
 | `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
+
+`dockerRepositoryName` and `ingressDomain` are written as JDL strings, so they can't contain `"`, line breaks or `//`. The other values are written as names and must be plain tokens.
 
 The named apps must already be generated JHipster apps that JHipster can find relative to `workingDirectory` (typically the deployment dir sits alongside them). There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
 
