@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mergeProjectModel, splitJdl } from "../../src/jdl/merge.js";
 
-// What `jhipster export-jdl` writes for a project with two entities (generator-jhipster 9.4.0)
+// What `jhipster export-jdl` writes for a project with two entities
 const PROJECT = `application {
   config {
     baseName TwentyOnePoints
