@@ -49,7 +49,7 @@ Help users move a project from one JHipster generator version to another — his
 
 ## Design principles to preserve
 
-- Non-interactive always (`--force --skip-git`, `CI=true`).
+- Non-interactive always (`--force`, `--skip-git` where accepted, `CI=true`, stdin ignored).
 - No shell (`spawn` with `shell: false`); validate user-influenced args.
 - Build JDL via the validated builders in [src/jdl/builders.ts](../src/jdl/builders.ts), never hand-concatenate.
 - Every tool takes an absolute `workingDirectory`.

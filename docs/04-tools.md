@@ -7,7 +7,7 @@ Tools are the **verbs** — the agent calls them to do work. You don't call tool
 **Two rules apply to every tool:**
 
 1. Every tool takes an absolute **`workingDirectory`** (the server has no cwd).
-2. Every JHipster invocation runs **non-interactively** (`--force --skip-git`, `CI=true`).
+2. Every JHipster invocation runs **non-interactively** (`--force`, plus `--skip-git` where the command accepts it, and `CI=true`). Nothing can answer a prompt, so a command that asks a question fails at once.
 
 ## The thirteen tools
 
@@ -148,13 +148,13 @@ Applies a JDL option line such as `paginate * with pagination`.
 
 ### `generate_ci_cd`
 
-Runs `jhipster ci-cd <provider> --force --defaults`.
+Runs `jhipster ci-cd <provider> --force --defaults` in an existing JHipster project (it refuses a directory without `.yo-rc.json`). It needs generator-jhipster 9.x; 8.x rejects `--defaults`. Integrations (Sonar, Docker publish, Snyk, Heroku, Artifactory, Cypress Dashboard) can't be selected, and an existing pipeline file is replaced.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `pipeline` | ✅ | `jenkins` / `github` / `gitlab` / `azure` / `travis` / `circle`. |
-| `extraArgs` | | Extra flags forwarded to `jhipster ci-cd`. |
+| `extraArgs` | | Extra `--` options forwarded to `jhipster ci-cd`. Bare words are refused, since `ci-cd` would read them as more pipelines. |
 
 ### `generate_deployment`
 
