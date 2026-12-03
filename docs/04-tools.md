@@ -27,6 +27,8 @@ Tools are the **verbs** — the agent calls them to do work. You don't call tool
 | [`generate_deployment`](#generate_deployment) | Scaffold a docker-compose / kubernetes deployment. | |
 | [`run_jhipster`](#run_jhipster) | Escape hatch for allowlisted subcommands. | |
 
+**Existing entities.** JHipster validates each JDL file on its own, so a relationship or option that mentions an entity the project already has would fail ("Points is not declared") or be silently dropped. When the project has entities and the JDL has no `application` block, the tools merge the project's model (from `jhipster export-jdl`, minus its application block) into the JDL before applying it. Entities the JDL declares itself replace the project's versions but keep their `@ChangelogDate`, so Liquibase changelogs aren't renamed. The JDL file written to the project holds the merged JDL, and the result names the entities that were included.
+
 The five JDL-applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) all accept **`dryRun: true`** — see [Dry run](#dry-run-preview-without-writing).
 
 ---
@@ -129,8 +131,8 @@ Builds a `relationship <kind> { A{a} to B{b} }` block and applies it.
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `kind` | ✅ | `OneToOne` / `OneToMany` / `ManyToOne` / `ManyToMany`. |
-| `from` | ✅ | Owning side: `{ entity, field, required? }`. |
-| `to` | ✅ | Target side: `{ entity, field?, required? }` (field optional = no back-reference). |
+| `from` | ✅ | Owning side: `{ entity, field, required?, displayField? }`. `displayField` is the target field shown in the UI, e.g. `login` for `User` (`Points{user(login)}`). |
+| `to` | ✅ | Target side: `{ entity, field?, required? }` (field optional = no back-reference). `User` and `Authority` get `with builtInEntity`, which JHipster 9 requires for its own entities. |
 | `dryRun` | | Preview without writing. |
 
 ### `set_option`

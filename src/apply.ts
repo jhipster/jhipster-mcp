@@ -1,6 +1,7 @@
-import { writeFile, readFile, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
+import { writeFile, readFile, readdir, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mergeProjectModel, splitJdl, type MergeResult } from "./jdl/merge.js";
 import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
 import { parseFileChanges, summarizeChanges } from "./result.js";
 import { buildBlueprintsArgs } from "./jdl/builders.js";
@@ -44,6 +45,8 @@ export interface ApplyJdlResult extends RunResult {
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
   backupPath?: string;
+  /** Existing entities from the project that were merged into the JDL. */
+  mergedEntities: string[];
 }
 
 /**
@@ -200,14 +203,33 @@ export async function regenerateProjectIsolated(opts: {
  * an isolated copy and discard it. Centralises the branching shared by every
  * JDL-applying tool.
  */
+/**
+ * JHipster validates a JDL file on its own, so a relationship or option that mentions an entity the project already
+ * has fails ("X is not declared") or is silently dropped. Merge the project's model in first, unless the JDL defines
+ * an application (then it describes the whole app itself) or the project has no entities yet.
+ */
+async function withProjectModel(projectDir: string, jdl: string): Promise<MergeResult> {
+  if (splitJdl(jdl).some((s) => s.kind === "application")) return { jdl, merged: [] };
+  const entities = await readdir(path.join(projectDir, ".jhipster")).catch(() => [] as string[]);
+  if (!entities.some((f) => f.endsWith(".json"))) return { jdl, merged: [] };
+  const exported = await exportJdlIsolated(projectDir);
+  if (exported.result.exitCode !== 0 || !exported.jdl.trim()) {
+    throw new Error(
+      `Couldn't read the project's entities with jhipster export-jdl (exit ${exported.result.exitCode}), and JHipster needs them to apply JDL that refers to existing entities.\n${exported.result.stderr.trim().slice(-1500)}`,
+    );
+  }
+  return mergeProjectModel(exported.jdl, jdl);
+}
+
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
+  const { jdl, merged: mergedEntities } = await withProjectModel(opts.workingDirectory, opts.jdl);
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];
 
   if (opts.dryRun) {
     const result = await runJdlIsolated({
-      jdl: opts.jdl,
+      jdl,
       contextDir: opts.workingDirectory,
       extraArgs,
       onData: opts.onData,
@@ -216,6 +238,7 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       ...result,
       jdlPath: path.join(opts.workingDirectory, opts.filename),
       dryRun: true,
+      mergedEntities,
     };
   }
 
@@ -224,13 +247,13 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   const backupPath = opts.backup ? await backupProject(opts.workingDirectory) : undefined;
 
   const jdlPath = path.join(opts.workingDirectory, opts.filename);
-  await writeFile(jdlPath, opts.jdl, "utf8");
+  await writeFile(jdlPath, jdl, "utf8");
   const result = await runJhipster({
     cwd: opts.workingDirectory,
     args: ["jdl", opts.filename, ...BASE_ARGS, ...extraArgs],
     onData: opts.onData,
   });
-  return { ...result, jdlPath, dryRun: false, backupPath };
+  return { ...result, jdlPath, dryRun: false, backupPath, mergedEntities };
 }
 
 /**
@@ -258,5 +281,9 @@ export function formatApplyResult(
       `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
     : "";
 
-  return `${note}${body}\n\n${summary}${backup}`;
+  const merged = result.mergedEntities.length
+    ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${result.dryRun ? "" : `The full JDL is in ${result.jdlPath}.`}`.trimEnd()
+    : "";
+
+  return `${note}${body}\n\n${summary}${merged}${backup}`;
 }
