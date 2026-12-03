@@ -79,8 +79,8 @@ describe("safe-apply backup", () => {
         "node_modules must be excluded from the backup",
       );
 
-      // The change.jdl written by this run is NOT in the (pristine) backup.
-      assert.equal(await exists(path.join(backupPath!, "changes.jdl")), false);
+      // The JDL file written by this run is NOT in the (pristine) backup.
+      assert.deepEqual((await readdir(backupPath!)).filter((f) => f.endsWith(".jdl")), []);
 
       const text = getText(res as never);
       assert.match(text, /Backup taken before this run/);

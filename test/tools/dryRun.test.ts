@@ -195,4 +195,24 @@ describe("dryRun flag", () => {
       }
     });
   });
+
+  it("import_jdl refuses an empty jdlFilename", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerImportJdl);
+    try {
+      const res = await client.callTool({
+        name: "import_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "entity Foo { bar String }", jdlFilename: "" },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /jdlFilename/);
+      assert.doesNotMatch(getText(res as never), /fake-jhipster/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
 });

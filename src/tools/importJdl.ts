@@ -14,6 +14,7 @@ const inputShape = {
     .describe("JDL source to apply (entities, relationships, options, etc.)."),
   jdlFilename: z
     .string()
+    .min(1)
     .optional()
     .describe("Save the JDL in the project under this name. Omit it to leave no file behind; the project's model is in .jhipster/."),
   dryRun: z

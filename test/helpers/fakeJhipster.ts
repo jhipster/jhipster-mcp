@@ -19,6 +19,7 @@ export interface FakeJhipster {
  *   - with FAKE_JHIPSTER_SPLIT_UTF8, writes "█" to stdout and stderr split across two writes
  *   - with FAKE_JHIPSTER_STDERR_FLOOD, writes to stderr until it's killed
  *   - with FAKE_JHIPSTER_LIST_CWD, prints every file under cwd as `[fake-jhipster] files=[...]`
+ *   - with FAKE_JHIPSTER_JDL_TO_DIR, replaces the JDL file `jhipster jdl` was given with a folder
  *   - with FAKE_JHIPSTER_FAIL_ON=<subcommand>, exits 1 for that subcommand only
  *   - with FAKE_JHIPSTER_JSON_ONLY_WRITE, writes files as FAKE_JHIPSTER_WRITE does, but only on a --json-only run
  *   - with FAKE_JHIPSTER_EXPORT_FROM, export-jdl writes that file (relative to cwd) as the JDL
@@ -86,6 +87,12 @@ if (process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE && args.includes("--json-only")) {
   for (const [rel, content] of JSON.parse(process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE)) {
     fs.writeFileSync(path.resolve(process.cwd(), rel), content);
   }
+}
+// FAKE_JHIPSTER_JDL_TO_DIR: replace the JDL file with a folder, so removing it as a file fails
+if (args[0] === "jdl" && process.env.FAKE_JHIPSTER_JDL_TO_DIR) {
+  const jdlFile = path.resolve(process.cwd(), args[1]);
+  fs.unlinkSync(jdlFile);
+  fs.mkdirSync(jdlFile);
 }
 // FAKE_JHIPSTER_ECHO_JDL: print the JDL file "jhipster jdl <file>" was given.
 if (args[0] === "jdl" && process.env.FAKE_JHIPSTER_ECHO_JDL) {

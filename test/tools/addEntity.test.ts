@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
-import path from "node:path";
 import { registerAddEntity } from "../../src/tools/addEntity.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
 import { installFakeJhipster } from "../helpers/fakeJhipster.js";
@@ -76,9 +75,32 @@ describe("add_entity tool", () => {
         arguments: { workingDirectory: tmp.path, name: "Product", fields: [{ name: "name", type: "String" }] },
       });
       assert.equal((res as { isError?: boolean }).isError, true);
+      // The run was given a hidden JDL file, so one was written, and it's gone
+      assert.match(getText(res as never), /"args":\["jdl","\.jhipster-mcp-\w+\.jdl"/);
       assert.deepEqual(await readdir(tmp.path), []);
     } finally {
       delete process.env.FAKE_JHIPSTER_EXIT;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("still returns the run's result when removing its JDL file fails", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_JDL_TO_DIR = "1";
+    const { client, close } = await createMcpPair(registerAddEntity);
+    try {
+      const res = await client.callTool({
+        name: "add_entity",
+        arguments: { workingDirectory: tmp.path, name: "Product", fields: [{ name: "name", type: "String" }] },
+      });
+      assert.notEqual((res as { isError?: boolean }).isError, true, getText(res as never));
+      assert.match(getText(res as never), /\(exit 0\)/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_JDL_TO_DIR;
       await close();
       fake.restorePath();
       await fake.cleanup();
