@@ -123,7 +123,8 @@ export function registerCreateAppFromJdl(server: McpServer): void {
       assertWithinRoot(workingDirectory);
       await mkdir(workingDirectory, { recursive: true });
       const entries = await readdir(workingDirectory);
-      const allowList = new Set([".git", ".DS_Store"]);
+      // The JDL file a failed run left behind doesn't stop a retry
+      const allowList = new Set([".git", ".DS_Store", jdlFilename]);
       const conflicting = entries.filter((e) => !allowList.has(e));
       if (conflicting.length > 0) {
         return {

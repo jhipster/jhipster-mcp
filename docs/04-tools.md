@@ -215,11 +215,14 @@ Every tool that runs `jhipster` returns machine-readable `structuredContent` alo
   "success": true,
   "dryRun": false,
   "entities": ["Customer", "Order"],          // parsed from the applied JDL
-  "filesChanged": [{ "action": "create", "path": "src/main/java/..." }],
+  "filesChanged": [{ "action": "force", "path": "src/main/webapp/..." }], // at most 50; overwrites and conflicts first
+  "fileCounts": { "create": 412, "force": 3 },  // every file, by action
   "warnings": ["WARNING! ..."],
   "backupPath": "/tmp/jhipster-mcp-backup-shop-XXXX"  // only when backup: true
 }
 ```
+
+The text result leaves out JHipster's banner, the per-file lines (they're counted in the change summary and `fileCounts`) and stack traces, and keeps at most the first 10 and last 40 remaining lines. When anything is left out, it ends with `Full output: <path>`, a log file with everything JHipster printed. A new app's result is about 5K characters instead of about 40K.
 
 Pre-flight guard failures (allowlist, non-empty dir, lint errors) return an `isError` text result **without** `structuredContent`. More on why this matters in [page 7](07-context-management.md).
 

@@ -233,6 +233,23 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   return { ...result, jdlPath, dryRun: false, backupPath };
 }
 
+// Keys people (and agents) copy from .yo-rc.json that JDL derives from other options instead
+const DERIVED_KEYS: Record<string, string> = {
+  packageFolder: "JHipster derives it from packageName (e.g. packageName org.jhipster.health).",
+};
+
+/**
+ * JHipster 9 rejects an unknown application config key with "Found an invalid token 'x'" (and 10 with "Unknown
+ * application option: x"), which doesn't say the key is the problem. Explain it when the key is in the JDL's config.
+ */
+function unknownKeyHint(jdl: string, result: RunResult): string {
+  if (result.exitCode === 0) return "";
+  const output = `${result.stdout}\n${result.stderr}`;
+  const key = /invalid token '(\w+)'/.exec(output)?.[1] ?? /Unknown application option: (\w+)/.exec(output)?.[1];
+  if (!key || !/\bconfig\s*\{/.test(jdl) || !new RegExp(`^\\s*${key}\\s`, "m").test(jdl)) return "";
+  return `\n\n"${key}" isn't a JDL application config option. ${DERIVED_KEYS[key] ?? "Remove it, or check the option names in the jhipster://docs/jdl-grammar resource."}`;
+}
+
 /**
  * Render an apply result for a tool response. `echoJdl` controls whether the
  * (server-built) JDL is shown back — useful for granular tools where the agent
@@ -258,5 +275,5 @@ export function formatApplyResult(
       `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
     : "";
 
-  return `${note}${body}\n\n${summary}${backup}`;
+  return `${note}${body}\n\n${summary}${unknownKeyHint(jdl, result)}${backup}`;
 }
