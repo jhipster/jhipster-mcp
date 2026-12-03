@@ -7,7 +7,9 @@ import { runJhipster, formatRunResult } from "../jhipster.js";
 import { parseFileChanges, summarizeChanges } from "../result.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
-import { buildDeploymentJdl, type DeploymentConfig } from "../jdl/builders.js";
+import { buildDeploymentJdl, deploymentJdlProblems, type DeploymentConfig } from "../jdl/builders.js";
+
+const DISCOVERY_TYPES = new Set(["eureka", "consul", "no"]);
 
 const inputShape = {
   workingDirectory: z
@@ -53,6 +55,44 @@ const inputShape = {
     .describe("Additional flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`."),
 };
 
+// The deployment keys this tool writes, so a later call that leaves one out also drops it
+const MANAGED_KEYS = new Set([
+  "deploymentType",
+  "appsFolders",
+  "directoryPath",
+  ...Object.keys(inputShape).filter((k) => k !== "workingDirectory" && k !== "extraArgs"),
+]);
+
+type YoRc = Record<string, unknown>;
+
+/** Reads a .yo-rc.json, or undefined if there's none. Errors name the file. */
+async function readYoRc(file: string): Promise<YoRc | undefined> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT" || (err as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
+    throw err;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`Nothing was generated. ${file} isn't valid JSON (${(err as Error).message}). Fix or delete it, then try again.`);
+  }
+  if (!isObject(parsed)) throw new Error(`Nothing was generated. ${file} doesn't hold a JSON object. Fix or delete it, then try again.`);
+  return parsed;
+}
+
+function jhipsterConfig(yoRc: YoRc | undefined): YoRc | undefined {
+  const config = yoRc?.["generator-jhipster"];
+  return isObject(config) ? config : undefined;
+}
+
+function isObject(value: unknown): value is YoRc {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function registerGenerateDeployment(server: McpServer): void {
   server.registerTool(
     "generate_deployment",
@@ -85,6 +125,9 @@ export function registerGenerateDeployment(server: McpServer): void {
       },
       extra,
     ) => {
+      if (!path.isAbsolute(workingDirectory)) {
+        throw new Error(`workingDirectory must be an absolute path, got: ${workingDirectory}`);
+      }
       assertWithinRoot(workingDirectory);
 
       const options: DeploymentConfig["options"] = {};
@@ -104,53 +147,74 @@ export function registerGenerateDeployment(server: McpServer): void {
       buildDeploymentJdl({ deploymentType, appsFolders, options });
 
       const parent = path.dirname(workingDirectory);
+      const notes: string[] = [];
       const missing: string[] = [];
-      const discovery = new Map<string, string>();
+      const discovery = new Map<string, { type: string; defaulted: boolean }>();
       for (const app of appsFolders) {
-        const config = await readFile(path.join(parent, app, ".yo-rc.json"), "utf8").then(
-          (t) => (JSON.parse(t) as Record<string, Record<string, unknown>>)["generator-jhipster"] ?? {},
-          () => undefined,
-        );
-        if (!config) missing.push(app);
-        else discovery.set(app, typeof config.serviceDiscoveryType === "string" ? config.serviceDiscoveryType : "no");
+        const appDir = path.join(parent, app);
+        assertWithinRoot(appDir);
+        const config = jhipsterConfig(await readYoRc(path.join(appDir, ".yo-rc.json")));
+        if (typeof config?.baseName !== "string") {
+          missing.push(app);
+          continue;
+        }
+        const configured = config.serviceDiscoveryType;
+        if (typeof configured === "string" && DISCOVERY_TYPES.has(configured)) {
+          discovery.set(app, { type: configured, defaulted: false });
+          continue;
+        }
+        // JHipster's own default when an app's .yo-rc.json leaves the key out
+        const type = config.applicationType === "gateway" || config.applicationType === "microservice" ? "consul" : "no";
+        discovery.set(app, { type, defaulted: true });
+        if (configured !== undefined) {
+          notes.push(`Warning: ${app}'s .yo-rc.json has serviceDiscoveryType ${JSON.stringify(configured)}, which isn't eureka, consul or no, so it was treated as ${type}.`);
+        }
       }
       if (missing.length) {
+        const appsInside = await Promise.all(
+          missing.map(async (m) => typeof jhipsterConfig(await readYoRc(path.join(workingDirectory, m, ".yo-rc.json")).catch(() => undefined))?.baseName === "string"),
+        );
+        const suggestion = appsInside.every(Boolean)
+          ? `The apps are in ${workingDirectory}, so use a new folder inside it, such as ${path.join(workingDirectory, deploymentType)}.`
+          : `workingDirectory should be a new folder next to the apps, such as ${path.join(parent, deploymentType)}.`;
         return {
           isError: true,
           content: [
             {
               type: "text",
-              text: `Nothing was generated. No JHipster app in ${missing.map((m) => path.join(parent, m)).join(", ")}. workingDirectory should be a new folder next to the apps, such as ${path.join(parent, deploymentType)}.`,
+              text: `Nothing was generated. No JHipster app in ${missing.map((m) => path.join(parent, m)).join(", ")}. ${suggestion}`,
             },
           ],
         };
       }
 
-      // JHipster's deployment generators default to Eureka, which breaks apps that use Consul or no discovery
-      const notes: string[] = [];
-      const appDiscovery = [...new Set(discovery.values())];
+      // JHipster's deployment generators use Consul unless told otherwise, whatever the apps use
+      const appDiscovery = [...new Set([...discovery.values()].map((d) => d.type))];
+      const describeApps = [...discovery].map(([a, d]) => `${a}: ${d.type}${d.defaulted ? " (JHipster's default)" : ""}`).join(", ");
       if (serviceDiscoveryType === undefined) {
         options.serviceDiscoveryType = appDiscovery.length === 1 ? appDiscovery[0]! : (appDiscovery.find((d) => d !== "no") ?? "no");
-        notes.push(`Used serviceDiscoveryType ${options.serviceDiscoveryType}, from the apps' .yo-rc.json.`);
+        notes.push(`Used serviceDiscoveryType ${options.serviceDiscoveryType}, to match the apps (${describeApps}).`);
       }
       if (appDiscovery.length > 1 || (serviceDiscoveryType !== undefined && appDiscovery[0] !== serviceDiscoveryType)) {
         notes.push(
-          `Warning: the apps' service discovery (${[...discovery].map(([a, d]) => `${a}: ${d}`).join(", ")}) doesn't match serviceDiscoveryType ${options.serviceDiscoveryType}, so they may not find each other.`,
+          `Warning: the apps' service discovery (${describeApps}) doesn't match serviceDiscoveryType ${options.serviceDiscoveryType}, so they may not find each other.`,
         );
       }
       if (dockerRepositoryName !== undefined && deploymentType === "docker-compose") {
         notes.push("JHipster uses dockerRepositoryName only for Kubernetes. Docker Compose runs the images built locally, named after each app.");
       }
       // The JDL is shown so the deployment can go in the apps' JDL file
-      const jdl = buildDeploymentJdl({ deploymentType, appsFolders, options });
+      const jdlProblems = deploymentJdlProblems({ deploymentType, appsFolders, options });
+      const jdlText = jdlProblems.length
+        ? `No deployment { … } block is shown, because JHipster's JDL wouldn't accept it: ${jdlProblems.join("; ")}.`
+        : `To keep the deployment with the apps' JDL, add:\n${buildDeploymentJdl({ deploymentType, appsFolders, options })}`;
 
       // JHipster 9.4 can't apply a JDL file with only a deployment block (it generates a default app instead), so
       // answer the deployment generator's questions in its .yo-rc.json and run it with --defaults
-      await mkdir(workingDirectory, { recursive: true });
       const yoRcPath = path.join(workingDirectory, ".yo-rc.json");
-      const yoRc = await readFile(yoRcPath, "utf8").then((t) => JSON.parse(t) as Record<string, Record<string, unknown>>, () => ({}) as Record<string, Record<string, unknown>>);
-      const current = yoRc["generator-jhipster"] ?? {};
-      if (current.applicationType) {
+      const yoRc = (await readYoRc(yoRcPath)) ?? {};
+      const current = jhipsterConfig(yoRc) ?? {};
+      if (current.baseName !== undefined || current.applicationType !== undefined) {
         return {
           isError: true,
           content: [
@@ -161,21 +225,26 @@ export function registerGenerateDeployment(server: McpServer): void {
           ],
         };
       }
-      yoRc["generator-jhipster"] = { ...current, deploymentType, appsFolders, directoryPath: "../", ...options };
+      // Keys left from an earlier call would still apply, so only the generator's own keys (such as jwtSecretKey) are kept
+      const kept = Object.fromEntries(Object.entries(current).filter(([k]) => !MANAGED_KEYS.has(k)));
+      yoRc["generator-jhipster"] = { ...kept, deploymentType, appsFolders, directoryPath: "../", ...options };
+      await mkdir(workingDirectory, { recursive: true });
       await writeFile(yoRcPath, `${JSON.stringify(yoRc, null, 2)}\n`, "utf8");
 
+      // No --skip-git: the deployment generators reject it as an unknown option, and they don't run git
       const result = await runJhipster({
         cwd: workingDirectory,
         args: [deploymentType, "--defaults", "--force", ...extraArgs],
         onData: makeProgressReporter(extra),
       });
       const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
-      const text = `${result.exitCode === 0 ? "Succeeded" : "Failed"} (exit ${result.exitCode}). ${summary}${notes.map((n) => `\n${n}`).join("")}\n\nTo keep the deployment with the apps' JDL, add:\n${jdl}\n\n${formatRunResult(result)}`;
+      const text = `${result.exitCode === 0 ? "Succeeded" : "Failed"} (exit ${result.exitCode}). ${summary}${notes.map((n) => `\n${n}`).join("")}\n\n${jdlText}\n\n${formatRunResult(result)}`;
+      const structured = toStructuredResult(result);
 
       return {
         isError: result.exitCode !== 0,
         content: [{ type: "text", text }],
-        structuredContent: toStructuredResult(result),
+        structuredContent: { ...structured, warnings: [...notes, ...structured.warnings] },
       };
     },
   );

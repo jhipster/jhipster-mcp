@@ -7,7 +7,7 @@ Tools are the **verbs** — the agent calls them to do work. You don't call tool
 **Two rules apply to every tool:**
 
 1. Every tool takes an absolute **`workingDirectory`** (the server has no cwd).
-2. Every JHipster invocation runs **non-interactively** (`--force --skip-git`, `CI=true`).
+2. Every JHipster invocation runs **non-interactively** (`--force --skip-git`, `CI=true`). `generate_deployment` uses `--defaults --force` instead, because the deployment generators reject `--skip-git`.
 
 ## The thirteen tools
 
@@ -107,7 +107,7 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
-| `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
 
 ### `add_entity`
 
@@ -158,7 +158,7 @@ Runs `jhipster ci-cd --ci-cd=<provider>`.
 
 ### `generate_deployment`
 
-Generates a Docker Compose or Kubernetes deployment for one or more already-generated apps. It writes your answers to the deployment folder's `.yo-rc.json` and runs `jhipster docker-compose` or `jhipster kubernetes` with `--defaults`, so nothing prompts. (JHipster 9.4 can't apply a JDL file that has only a `deployment` block: it generates a default app instead.) The result includes the equivalent `deployment { … }` block, to add to the apps' JDL.
+Generates a Docker Compose or Kubernetes deployment for one or more already-generated apps. It writes your answers to the deployment folder's `.yo-rc.json` and runs `jhipster docker-compose` or `jhipster kubernetes` with `--defaults`, so nothing prompts. (JHipster 9.4 can't apply a JDL file that has only a `deployment` block: it generates a default app instead.) The result includes the equivalent `deployment { … }` block, to add to the apps' JDL, unless JHipster's JDL wouldn't accept it (for example, an app folder name with `-`); then it says why. Options from an earlier run that you leave out are dropped, so the deployment always matches the arguments.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
@@ -167,11 +167,11 @@ Generates a Docker Compose or Kubernetes deployment for one or more already-gene
 | `appsFolders` | ✅ | App folder names to include, e.g. `["store", "invoice"]`. |
 | `dockerRepositoryName` | | Docker registry/repository prefix for images. JHipster uses it only for Kubernetes; Docker Compose runs the locally built images. |
 | `monitoring` | | `no` / `prometheus`. |
-| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Defaults to the apps' own setting, from their `.yo-rc.json`; the result warns if the apps or this value disagree. |
+| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Defaults to the apps' own setting, from their `.yo-rc.json`. An app without the key gets JHipster's default: `consul` for a gateway or microservice, `no` otherwise. The result warns if the apps or this value disagree. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
 | `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
 
-The named apps must already be generated JHipster apps in `workingDirectory`'s parent folder. If one isn't there, or `workingDirectory` is itself an app, the tool says so and generates nothing. There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
+The named apps must already be generated JHipster apps in `workingDirectory`'s parent folder. If one isn't there, or `workingDirectory` is itself an app (or the apps' parent folder), the tool says so, suggests a folder, and generates nothing. There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
 
 ### `run_jhipster`
 

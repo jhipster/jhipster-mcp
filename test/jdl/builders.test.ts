@@ -13,6 +13,7 @@ import {
   injectConfigLines,
   buildBlueprintsArgs,
   buildDeploymentJdl,
+  deploymentJdlProblems,
 } from "../../src/jdl/builders.js";
 
 describe("buildDeploymentJdl", () => {
@@ -33,6 +34,25 @@ describe("buildDeploymentJdl", () => {
     assert.match(jdl, /kubernetesNamespace jhipster/);
     assert.match(jdl, /kubernetesServiceType Ingress/);
     assert.match(jdl, /istio true/);
+  });
+
+  it("quotes the keys JHipster's JDL types as strings, even plain words", () => {
+    const jdl = buildDeploymentJdl({
+      deploymentType: "kubernetes",
+      appsFolders: ["store"],
+      options: { dockerRepositoryName: "myuser", ingressDomain: "example.com", kubernetesNamespace: "demo" },
+    });
+    assert.match(jdl, /dockerRepositoryName "myuser"/);
+    assert.match(jdl, /ingressDomain "example\.com"/);
+    assert.match(jdl, /kubernetesNamespace demo\n/);
+  });
+
+  it("lists what JHipster's JDL would reject", () => {
+    assert.deepEqual(deploymentJdlProblems({ deploymentType: "kubernetes", appsFolders: ["store"], options: { dockerRepositoryName: "docker.io/me" } }), []);
+    const problems = deploymentJdlProblems({ deploymentType: "kubernetes", appsFolders: ["store", "my-store"], options: { dockerRepositoryName: "my_user" } });
+    assert.equal(problems.length, 2);
+    assert.match(problems[0]!, /my-store/);
+    assert.match(problems[1]!, /dockerRepositoryName .*my_user/);
   });
 
   it("rejects an invalid deploymentType, empty appsFolders, and unsafe entries", () => {
