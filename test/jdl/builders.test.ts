@@ -8,6 +8,7 @@ import {
   buildRelationshipJdl,
   quickLintJdl,
   withTempJdlFile,
+  addImpliedDatabaseType,
   analyzeAppConfig,
   configLinesFromAnswers,
   injectConfigLines,
@@ -86,7 +87,28 @@ describe("analyzeAppConfig", () => {
 
   it("detects each missing key", () => {
     const a = analyzeAppConfig(`application { config { baseName a } }`);
-    assert.deepEqual(a.missing.sort(), ["authentication", "clientFramework", "database"]);
+    assert.deepEqual(a.missing.sort(), ["authentication", "clientFramework"]);
+  });
+
+  it("never asks about the database, which JHipster defaults", () => {
+    const onlyProd = `application { config { baseName a, prodDatabaseType postgresql, authenticationType jwt, clientFramework angular } }`;
+    assert.deepEqual(analyzeAppConfig(onlyProd).missing, []);
+  });
+
+  it("doesn't ask about the client for a microservice or a skipClient app", () => {
+    const ms = `application { config { baseName orders, applicationType microservice, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(ms).missing, []);
+    const noClient = `application { config { baseName api, skipClient true, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(noClient).missing, []);
+    const gateway = `application { config { baseName gw, applicationType gateway, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(gateway).missing, ["clientFramework"]);
+  });
+
+  it("only looks for keys inside the config block, ignoring comments and entity fields", () => {
+    const jdl = `application { config { baseName a // TODO pick authenticationType
+    } entities * }
+entity Pref { clientFramework String }`;
+    assert.deepEqual(analyzeAppConfig(jdl).missing.sort(), ["authentication", "clientFramework"]);
   });
 
   it("counts multiple application blocks (microservices)", () => {
@@ -95,20 +117,29 @@ describe("analyzeAppConfig", () => {
   });
 });
 
+describe("addImpliedDatabaseType", () => {
+  it("adds databaseType for a NoSQL prodDatabaseType in each config block", () => {
+    const jdl = `application { config { baseName a, prodDatabaseType mongodb } }
+application { config { baseName b, prodDatabaseType cassandra } }`;
+    const out = addImpliedDatabaseType(jdl);
+    assert.match(out, /baseName a, prodDatabaseType mongodb/);
+    assert.match(out, /config \{\n    databaseType mongodb baseName a/);
+    assert.match(out, /config \{\n    databaseType cassandra baseName b/);
+  });
+
+  it("leaves SQL, explicit databaseType, and entity fields alone", () => {
+    for (const jdl of [
+      `application { config { baseName a, prodDatabaseType postgresql } }`,
+      `application { config { baseName a, databaseType mongodb, prodDatabaseType mongodb } }`,
+      `application { config { baseName a } }
+entity E { prodDatabaseType String }`,
+    ]) {
+      assert.equal(addImpliedDatabaseType(jdl), jdl);
+    }
+  });
+});
+
 describe("configLinesFromAnswers", () => {
-  it("expands a SQL prod database to three lines", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "postgresql" }), [
-      "databaseType sql",
-      "prodDatabaseType postgresql",
-      "devDatabaseType h2Disk",
-    ]);
-  });
-
-  it("maps mongodb to a single databaseType line and 'none' to no", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "mongodb" }), ["databaseType mongodb"]);
-    assert.deepEqual(configLinesFromAnswers({ database: "none" }), ["databaseType no"]);
-  });
-
   it("maps auth and client (client 'none' → no)", () => {
     assert.deepEqual(configLinesFromAnswers({ authentication: "oauth2", clientFramework: "none" }), [
       "authenticationType oauth2",
@@ -117,7 +148,7 @@ describe("configLinesFromAnswers", () => {
   });
 
   it("ignores unknown values defensively", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "rm -rf", authentication: "bogus" }), []);
+    assert.deepEqual(configLinesFromAnswers({ authentication: "bogus", clientFramework: "rm -rf" }), []);
   });
 });
 
