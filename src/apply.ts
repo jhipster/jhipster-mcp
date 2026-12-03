@@ -1,4 +1,4 @@
-import { writeFile, readFile, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
+import { writeFile, readFile, mkdtemp, rm, cp, access, constants, lstat, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
@@ -41,6 +41,8 @@ export interface ApplyJdlOptions {
 export interface ApplyJdlResult extends RunResult {
   /** Where the JDL was (or would be) written in the project. */
   jdlPath: string;
+  /** The project the JDL was applied to. */
+  projectDir: string;
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
   backupPath?: string;
@@ -147,7 +149,7 @@ export interface RegenResult {
   dir: string;
   exportResult: RunResult;
   regenResult: RunResult;
-  /** True when export-jdl produced a usable JDL to regenerate from. */
+  /** True when export-jdl exited 0 and produced a JDL to regenerate from. */
   exported: boolean;
 }
 
@@ -174,12 +176,15 @@ export async function regenerateProjectIsolated(opts: {
     onData: opts.onData,
   });
 
+  // A non-zero exit can still leave a partial file behind, so it counts as no export.
   let exported = false;
-  try {
-    await access(path.join(dir, jdlFile), constants.F_OK);
-    exported = true;
-  } catch {
-    /* nothing exported (e.g. not a JHipster project) */
+  if (exportResult.exitCode === 0) {
+    try {
+      await access(path.join(dir, jdlFile), constants.F_OK);
+      exported = true;
+    } catch {
+      /* nothing exported (e.g. not a JHipster project) */
+    }
   }
 
   let regenResult = exportResult;
@@ -195,19 +200,71 @@ export async function regenerateProjectIsolated(opts: {
   return { dir, exportResult, regenResult, exported };
 }
 
+const JDL_EXTENSION = /\.(jdl|jh)$/i;
+
+function isInside(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * Check a caller-supplied JDL file name against the project directory without
+ * touching the filesystem. The name may include subfolders, but it must stay
+ * inside `workingDirectory`, end in `.jdl` or `.jh` (any case), and not start
+ * with `-` (it is passed to `jhipster jdl` as an argument). Returns the path
+ * relative to `workingDirectory`.
+ */
+export function resolveJdlFilename(workingDirectory: string, filename: string): string {
+  const root = path.resolve(workingDirectory);
+  const target = path.resolve(root, filename);
+  if (!isInside(root, target)) {
+    throw new Error(`Invalid JDL filename "${filename}": it must be a path inside ${root}.`);
+  }
+  if (!JDL_EXTENSION.test(target)) {
+    throw new Error(`Invalid JDL filename "${filename}": it must end in .jdl or .jh.`);
+  }
+  const rel = path.relative(root, target);
+  if (rel.startsWith("-")) {
+    throw new Error(`Invalid JDL filename "${filename}": it can't start with "-".`);
+  }
+  return rel;
+}
+
+/**
+ * Refuse to write through a symlink: the JDL's folder must resolve inside the
+ * project, and the file itself, if it exists, must be a regular file.
+ */
+async function assertSafeJdlTarget(workingDirectory: string, rel: string): Promise<void> {
+  const target = path.join(workingDirectory, rel);
+  let parent: string;
+  try {
+    parent = await realpath(path.dirname(target));
+  } catch {
+    throw new Error(`Can't write the JDL to ${target}: the folder ${path.dirname(target)} doesn't exist.`);
+  }
+  const root = await realpath(workingDirectory);
+  if (parent !== root && !isInside(root, parent)) {
+    throw new Error(`Can't write the JDL to ${target}: its folder resolves outside the project (${parent}).`);
+  }
+  try {
+    const stat = await lstat(target);
+    if (!stat.isFile()) {
+      throw new Error(`Can't write the JDL to ${target}: it exists and isn't a regular file (symlinks are refused).`);
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+}
+
 /**
  * Persist the JDL and apply it via `jhipster jdl`, or (when `dryRun`) generate in
  * an isolated copy and discard it. Centralises the branching shared by every
  * JDL-applying tool.
  */
-// A file name in the project's root folder, so the JDL can't be written anywhere else
-export const JDL_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.jdl$/;
-
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
-  if (!JDL_FILENAME.test(opts.filename)) {
-    throw new Error(`Invalid JDL filename "${opts.filename}": use a name like app.jdl, without folders.`);
-  }
+  const rel = resolveJdlFilename(opts.workingDirectory, opts.filename);
+  const jdlPath = path.join(opts.workingDirectory, rel);
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];
 
@@ -218,25 +275,22 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       extraArgs,
       onData: opts.onData,
     });
-    return {
-      ...result,
-      jdlPath: path.join(opts.workingDirectory, opts.filename),
-      dryRun: true,
-    };
+    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: true };
   }
+
+  await assertSafeJdlTarget(opts.workingDirectory, rel);
 
   // Snapshot the pristine project before writing the JDL or running --force,
   // so a bad generation is one restore away. Skipped on dry runs (no writes).
   const backupPath = opts.backup ? await backupProject(opts.workingDirectory) : undefined;
 
-  const jdlPath = path.join(opts.workingDirectory, opts.filename);
   await writeFile(jdlPath, opts.jdl, "utf8");
   const result = await runJhipster({
     cwd: opts.workingDirectory,
-    args: ["jdl", opts.filename, ...BASE_ARGS, ...extraArgs],
+    args: ["jdl", rel, ...BASE_ARGS, ...extraArgs],
     onData: opts.onData,
   });
-  return { ...result, jdlPath, dryRun: false, backupPath };
+  return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: false, backupPath };
 }
 
 /**
@@ -257,7 +311,7 @@ export function formatApplyResult(
     : formatRunResult(result);
 
   const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
-  const projectDir = path.dirname(result.jdlPath);
+  const projectDir = result.projectDir;
   const backup = result.backupPath
     ? `\n\nBackup taken before this run: ${result.backupPath}\n` +
       `To roll back, restore it over the project and remove the backup:\n` +

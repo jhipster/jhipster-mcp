@@ -2,7 +2,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
-import { applyJdl, formatApplyResult, JDL_FILENAME } from "../apply.js";
+import { applyJdl, formatApplyResult, resolveJdlFilename } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import {
@@ -81,9 +81,10 @@ const inputShape = {
     ),
   jdlFilename: z
     .string()
-    .regex(JDL_FILENAME, "Use a file name like app.jdl, without folders.")
     .default("app.jdl")
-    .describe("Filename used to persist the JDL inside the target directory."),
+    .describe(
+      "File the JDL is saved to, relative to workingDirectory. Subfolders are allowed (e.g. jdl/app.jdl); it must stay inside workingDirectory and end in .jdl or .jh.",
+    ),
   dryRun: z
     .boolean()
     .default(false)
@@ -122,6 +123,7 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     },
     async ({ workingDirectory, jdl, jdlFilename, dryRun, blueprints, extraArgs }, extra) => {
       assertWithinRoot(workingDirectory);
+      resolveJdlFilename(workingDirectory, jdlFilename);
       await mkdir(workingDirectory, { recursive: true });
       const entries = await readdir(workingDirectory);
       const allowList = new Set([".git", ".DS_Store"]);
