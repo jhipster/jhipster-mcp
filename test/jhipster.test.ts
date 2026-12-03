@@ -1,7 +1,7 @@
 import { describe, it, after, before } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, realpath, rm } from "node:fs/promises";
-import { assertDirectoryExists, condenseOutput, formatRunResult, runJhipster } from "../src/jhipster.js";
+import { chmod, readFile, realpath, rm, stat } from "node:fs/promises";
+import { assertDirectoryExists, condenseOutput, formatRunResult, fullOutputLogDir, runJhipster } from "../src/jhipster.js";
 import { installFakeJhipster, withEmptyPath, type FakeJhipster } from "./helpers/fakeJhipster.js";
 import { makeTempDir, type TempDir } from "./helpers/tmpdir.js";
 
@@ -38,7 +38,7 @@ describe("formatRunResult", () => {
       stdout: "hello",
       stderr: "",
     });
-    assert.match(out, /^\$ jhipster info/);
+    assert.match(out, /^Succeeded \(exit 0\)\. No file changes reported\.\n\n\$ jhipster info/);
     assert.match(out, /\(exit 0\)/);
     assert.match(out, /--- stdout ---\nhello/);
     assert.doesNotMatch(out, /--- stderr ---/);
@@ -151,5 +151,65 @@ describe("formatRunResult", () => {
     const text = formatRunResult({ command: "jhipster info", exitCode: 0, stdout: "first line\nsecond line\n", stderr: "" });
     assert.match(text, /first line\nsecond line/);
     assert.doesNotMatch(text, /Full output/);
+  });
+  it("says the output was condensed when a single file or stack line is left out", () => {
+    assert.deepEqual(condenseOutput("Error: boom\n    at foo (x.js:1:1)\n"), { text: "Error: boom", condensed: true });
+    assert.equal(condenseOutput(" force .yo-rc.json\n").condensed, true);
+  });
+
+  it("doesn't call output condensed when only blank lines collapse", () => {
+    assert.deepEqual(condenseOutput("first\n\n\n\nsecond\n"), { text: "first\n\nsecond", condensed: false });
+  });
+
+  it("keeps all of a report's output when condensing is off", () => {
+    const stdout = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n");
+    const text = formatRunResult({ command: "jhipster info", exitCode: 0, stdout, stderr: "" }, { condense: false });
+    assert.match(text, /line 100\n/);
+    assert.doesNotMatch(text, /omitted|Full output/);
+  });
+
+  it("lists warnings once, at most 10, and doesn't count file paths as warnings", () => {
+    const warnings = Array.from({ length: 12 }, (_, i) => `WARNING! problem ${i}`).join("\n");
+    const text = formatRunResult({
+      command: "jhipster jdl app.jdl",
+      exitCode: 0,
+      stdout: "   create src/main/java/org/x/domain/Warning.java\n",
+      stderr: `${warnings}\n`,
+    });
+    assert.match(text, /^Succeeded \(exit 0\)\. 1 file change: 1 create\. 12 warnings:\n- WARNING! problem 0\n/);
+    assert.match(text, /- WARNING! problem 9\n- and 2 more\n/);
+    assert.doesNotMatch(text, /- create/);
+    assert.equal(text.match(/WARNING! problem 0/g)?.length, 1, "a warning in the header isn't repeated below");
+    assert.match(text, /--- stderr ---\nWARNING! problem 10\nWARNING! problem 11/);
+  });
+
+  it("saves the full output where only this user can read it, and keeps the newest 20 logs", async () => {
+    const run = { command: "jhipster jdl app.jdl", exitCode: 0, stdout: "   create a.txt\n", stderr: "" };
+    const paths = Array.from({ length: 21 }, () => /Full output: (\S+)/.exec(formatRunResult(run))![1]!);
+    assert.equal(new Set(paths).size, 21, "each run gets its own log");
+    assert.equal((await stat(paths[20]!)).mode & 0o777, 0o600);
+    assert.equal((await stat(fullOutputLogDir()!)).mode & 0o777, 0o700);
+    await assert.rejects(stat(paths[0]!), { code: "ENOENT" });
+    await stat(paths[1]!);
+  });
+
+  it("still returns the result when the full output can't be saved", async (t) => {
+    if (process.getuid?.() === 0) return t.skip("root can write anywhere");
+    const run = { command: "jhipster jdl app.jdl", exitCode: 0, stdout: "   create a.txt\n", stderr: "" };
+    formatRunResult(run);
+    const dir = fullOutputLogDir()!;
+    await chmod(dir, 0o500);
+    try {
+      const text = formatRunResult(run);
+      assert.match(text, /^Succeeded \(exit 0\)\. 1 file change: 1 create\./);
+      assert.match(text, /The full output couldn't be saved to a log file \(EACCES/);
+    } finally {
+      await chmod(dir, 0o700);
+    }
+  });
+
+  after(async () => {
+    const dir = fullOutputLogDir();
+    if (dir) await rm(dir, { recursive: true, force: true });
   });
 });

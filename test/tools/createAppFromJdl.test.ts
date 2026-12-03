@@ -1,13 +1,19 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { registerCreateAppFromJdl } from "../../src/tools/createAppFromJdl.js";
+import { fullOutputLogDir } from "../../src/jhipster.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
 import { installFakeJhipster } from "../helpers/fakeJhipster.js";
 import { makeTempDir } from "../helpers/tmpdir.js";
 
 describe("create_app_from_jdl tool", () => {
+  after(async () => {
+    const dir = fullOutputLogDir();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
   it("writes the JDL into an empty dir and invokes jhipster jdl", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
@@ -36,19 +42,94 @@ describe("create_app_from_jdl tool", () => {
     }
   });
 
-  it("retries in a folder that only holds the JDL file a failed run left", async () => {
+  it("refuses a folder that holds the user's own JDL file and leaves it alone", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     const { client, close } = await createMcpPair(registerCreateAppFromJdl);
     try {
-      await writeFile(path.join(tmp.path, "app.jdl"), "application { config { packageFolder org/x } }");
+      const mine = "application { config { baseName mine } }";
+      await writeFile(path.join(tmp.path, "app.jdl"), mine);
       const res = await client.callTool({
         name: "create_app_from_jdl",
         arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }" },
       });
-      assert.equal((res as { isError?: boolean }).isError ?? false, false, getText(res as never));
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /directory not empty \(app\.jdl\)/);
+      assert.equal(await readFile(path.join(tmp.path, "app.jdl"), "utf8"), mine);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("removes its JDL file when a create fails, so a retry in the same folder works", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      process.env.FAKE_JHIPSTER_EXIT = "1";
+      const failed = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "application { config { packageFolder org/x } }" },
+      });
+      assert.equal((failed as { isError?: boolean }).isError, true);
+      assert.match(getText(failed as never), /Removed app\.jdl, the only file this run left, so you can retry in the same folder\./);
+      assert.deepEqual(await readdir(tmp.path), []);
+
+      delete process.env.FAKE_JHIPSTER_EXIT;
+      const retry = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }" },
+      });
+      assert.equal((retry as { isError?: boolean }).isError ?? false, false, getText(retry as never));
       assert.equal(await readFile(path.join(tmp.path, "app.jdl"), "utf8"), "application { config { baseName demo } }");
     } finally {
+      delete process.env.FAKE_JHIPSTER_EXIT;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("keeps its JDL file when a failed create left other files", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXIT = "1";
+    process.env.FAKE_JHIPSTER_WRITE = JSON.stringify([[".yo-rc.json", "{}"]]);
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }" },
+      });
+      assert.doesNotMatch(getText(res as never), /Removed app\.jdl/);
+      assert.deepEqual((await readdir(tmp.path)).sort(), [".yo-rc.json", "app.jdl"]);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_EXIT;
+      delete process.env.FAKE_JHIPSTER_WRITE;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("starts a dry run's result with the dry-run note", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_FILELINES = "   create src/A.java";
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }", dryRun: true },
+      });
+      assert.match(getText(res as never), /^Dry run — generated in an isolated copy and discarded; your project was not modified\..*\n\nSucceeded \(exit 0\)\. 1 file change: 1 create\./);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_FILELINES;
       await close();
       fake.restorePath();
       await fake.cleanup();
@@ -95,7 +176,7 @@ describe("create_app_from_jdl tool", () => {
         arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }" },
       });
       const text = getText(res as never);
-      assert.match(text, /^Succeeded \(exit 0\)\. 2 file changes: 2 create\. 2 warnings:\n- WARNING! The paginate option is deprecated, please use pagination instead\. \(Keep paginate/);
+      assert.match(text, /^Succeeded \(exit 0\)\. 2 file changes: 2 create\. 2 warnings:\n- WARNING! The paginate option is deprecated, please use pagination instead\. \(Try pagination\. If the JDL parser rejects it/);
       assert.match(text, /no back-reference was found \(Nothing to fix: JHipster only skips adding a back-reference/);
     } finally {
       delete process.env.FAKE_JHIPSTER_FILELINES;

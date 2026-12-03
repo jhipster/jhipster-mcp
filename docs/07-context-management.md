@@ -64,7 +64,7 @@ A host can **auto-approve** the read-only tools (no confirmation prompt) and **g
 The server runs cheap guards **before** spawning JHipster:
 
 - `workingDirectory` must be an absolute path that exists.
-- `create_app_from_jdl` refuses a non-empty directory.
+- `create_app_from_jdl` refuses a non-empty directory. When a create fails and its JDL file is the only thing it left, the tool removes that file, so a retry in the same folder isn't refused.
 - `validate_jdl` runs a local lint (empty input, unbalanced braces) with no spawn at all.
 - `run_jhipster` checks the subcommand allowlist and arg pattern.
 
