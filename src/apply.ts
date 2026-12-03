@@ -11,9 +11,9 @@ const BASE_ARGS = ["--force", "--skip-git"];
 
 /**
  * Project files copied into an isolated preview dir so a dry run reflects the
- * real application config + existing entities. JHipster 9's `--dry-run` only
- * prints conflicts (it still writes), so a true no-write preview means
- * generating into a throwaway copy and discarding it.
+ * real application config + existing entities. JHipster's `--dry-run` can't be
+ * relied on (9.0 still wrote files; 9.4.0 fails for JDL with a deployment), so a
+ * dependable no-write preview means generating into a throwaway copy and discarding it.
  */
 const CONTEXT_ENTRIES = [".yo-rc.json", ".jhipster"];
 

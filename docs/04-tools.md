@@ -191,7 +191,7 @@ See [Advanced usage](08-advanced-and-customization.md#the-run_jhipster-escape-ha
 
 Pass **`dryRun: true`** to any of the five applying tools to get a true no-write preview. The server generates the change in a **throwaway temp copy** of your project (copying in `.yo-rc.json` and `.jhipster/` for faithful context), reports what *would* be produced, and discards it. Your project is never modified.
 
-> ⚠️ This is **not** JHipster's `--dry-run`. In JHipster 9, `--dry-run` only *prints conflicts* — it still writes files. So this server isolates instead of relying on that flag. See [page 7](07-context-management.md#dry-run-is-isolation-not-a-flag).
+> ⚠️ This is **not** JHipster's `--dry-run`. JHipster 9.0's `--dry-run` still wrote files, and 9.4.0's fails for JDL with a `deployment` block, leaving an empty deployment folder behind. So this server isolates instead of relying on that flag. See [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag).
 
 ## Safe-apply: backup & rollback
 
