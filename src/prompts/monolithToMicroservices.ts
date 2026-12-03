@@ -36,8 +36,8 @@ export function registerMonolithToMicroservices(server: McpServer): void {
    - Add one \`application { config { applicationType gateway, baseName ${gw} ... } }\` block as the front door. Entities not assigned to any service stay with the gateway.
    - Keep \`authenticationType\`, \`databaseType\`, and \`packageName\` consistent with the monolith unless there's a reason to diverge; microservices typically use \`jwt\` or \`oauth2\`.
 3. Carry over the entity definitions and relationships from step 1. Relationships between your own entities should not cross service boundaries: flag any in the source model that would, and either keep both entities in the same service or replace the relationship with an id reference. Relationships to User (\`with builtInEntity\`) are different: with \`authenticationType oauth2\`, every service has its own synced User table, so keep them as they are. With jwt or session, JHipster refuses User relationships in microservices, so replace each with a String field holding the user's login.
-4. Carry over CRUD options (\`paginate\`, \`service\`, \`dto\`) as appropriate.
-5. Validate the assembled JDL with the \`validate_jdl\` tool, then generate it with \`create_app_from_jdl\` (use \`dryRun: true\` first) targeting \`${targetDirectory}\`.
+4. Carry over the monolith's entity options (\`paginate\`, \`service\`, \`dto\`, and so on) exactly as they are. Don't add options it doesn't have.
+5. Validate the assembled JDL with the \`validate_jdl\` tool, which already generates it in a throwaway directory, then generate it for real with \`create_app_from_jdl\` targeting \`${targetDirectory}\`. A separate dry run isn't needed.
 
 Consult \`jhipster://docs/jdl-grammar\` for the microservice/gateway JDL syntax.`;
 

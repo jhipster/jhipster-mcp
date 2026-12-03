@@ -54,7 +54,7 @@ Turn an existing monolith's model into a gateway + microservice JDL, assigning e
 | `services` | ✅ | The split, e.g. `orders: Order, OrderItem; catalog: Product, Category`. Unlisted entities stay on the gateway. |
 | `gatewayName` | | Gateway app name (default `gateway`). |
 
-It reads the `jhipster://project/jdl` resource for the current model, designs one `application` block per service plus a gateway, **flags relationships that would cross service boundaries**, carries over CRUD options, validates with `validate_jdl`, then generates.
+It reads the `jhipster://project/jdl` resource for the current model, designs one `application` block per service plus a gateway, **flags relationships that would cross service boundaries**, carries over the monolith's entity options unchanged, validates with `validate_jdl` (which generates in a throwaway directory, so no separate dry run is needed), then generates.
 
 ## Prompts vs. just asking
 
