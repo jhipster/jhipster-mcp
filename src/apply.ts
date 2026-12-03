@@ -5,7 +5,7 @@ import path from "node:path";
 import { mergeProjectModel, splitJdl, type MergeResult } from "./jdl/merge.js";
 import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
 import { parseFileChanges, parseWarnings, summarizeChanges } from "./result.js";
-import { buildBlueprintsArgs } from "./jdl/builders.js";
+import { buildBlueprintsArgs, checkConfigValues } from "./jdl/builders.js";
 import { assertWithinRoot } from "./config.js";
 import type { OnData } from "./progress.js";
 
@@ -283,6 +283,8 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   if (opts.filename !== undefined && !JDL_FILENAME.test(opts.filename)) {
     throw new Error(`Invalid JDL filename "${opts.filename}": use a name like app.jdl, without folders.`);
   }
+  const configIssues = checkConfigValues(opts.jdl);
+  if (configIssues.length) throw new Error(`Nothing was generated.\n${configIssues.join("\n")}`);
   const { jdl, merged: mergedEntities } = await withProjectModel(opts.workingDirectory, opts.jdl);
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];

@@ -7,6 +7,7 @@ import {
   buildOptionJdl,
   buildRelationshipJdl,
   quickLintJdl,
+  checkConfigValues,
   withTempJdlFile,
   analyzeAppConfig,
   configLinesFromAnswers,
@@ -427,5 +428,22 @@ describe("withTempJdlFile", () => {
     });
     assert.equal(observedContent, "entity Foo {}");
     await assert.rejects(() => stat(observedPath), /ENOENT/);
+  });
+});
+
+describe("checkConfigValues", () => {
+  it("names values JHipster doesn't accept, with the choices", () => {
+    const issues = checkConfigValues(
+      "application {\n  config {\n    baseName a\n    databaseType postgresql\n    authenticationType oauth\n    clientFramework react18\n  }\n}",
+    );
+    assert.equal(issues.length, 3);
+    assert.match(issues[0]!, /^authenticationType oauth isn't a value JHipster accepts\. Use one of: jwt, oauth2, session\.$/);
+    assert.match(issues[1]!, /databaseType postgresql .* use databaseType sql and set prodDatabaseType/);
+    assert.match(issues[2]!, /clientFramework react18/);
+  });
+
+  it("accepts valid values, on one line or several, and ignores entities", () => {
+    assert.deepEqual(checkConfigValues('application { config { baseName a databaseType "mongodb" buildTool gradle } }'), []);
+    assert.deepEqual(checkConfigValues("application {\n  config {\n    clientFramework vue\n  }\n}\nentity Tool {\n  buildTool String\n}"), []);
   });
 });

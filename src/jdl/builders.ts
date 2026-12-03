@@ -248,6 +248,36 @@ export function quickLintJdl(jdl: string): string[] {
   if (depth > 0) {
     issues.push(`Unbalanced braces: ${depth} '{' left unclosed.`);
   }
+  return [...issues, ...checkConfigValues(jdl)];
+}
+
+/**
+ * The values JHipster 9 accepts for config keys whose mistakes cost the most. Its JDL parser takes any value, so
+ * `databaseType postgresql` only fails partway through generation, and the bad value stays in .yo-rc.json.
+ */
+const CONFIG_CHOICES: Record<string, string[]> = {
+  applicationType: ["monolith", "gateway", "microservice"],
+  authenticationType: ["jwt", "oauth2", "session"],
+  databaseType: ["sql", "mongodb", "cassandra", "couchbase", "neo4j", "no"],
+  clientFramework: ["angular", "react", "vue", "no"],
+  buildTool: ["maven", "gradle"],
+};
+
+const CONFIG_HINTS: Record<string, string> = {
+  databaseType: " For PostgreSQL, MySQL, MariaDB, Oracle or MSSQL, use databaseType sql and set prodDatabaseType.",
+};
+
+/** Problems with values in the JDL's application config blocks. */
+export function checkConfigValues(jdl: string): string[] {
+  const issues: string[] = [];
+  for (const block of jdl.matchAll(/\bconfig\s*\{([^}]*)\}/g)) {
+    for (const [key, choices] of Object.entries(CONFIG_CHOICES)) {
+      const value = new RegExp(`\\b${key}\\s+"?([^\\s",]+)`).exec(block[1]!)?.[1];
+      if (value !== undefined && !choices.includes(value)) {
+        issues.push(`${key} ${value} isn't a value JHipster accepts. Use one of: ${choices.join(", ")}.${CONFIG_HINTS[key] ?? ""}`);
+      }
+    }
+  }
   return issues;
 }
 
