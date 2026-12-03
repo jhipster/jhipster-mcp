@@ -7,7 +7,7 @@ Tools are the **verbs** — the agent calls them to do work. You don't call tool
 **Two rules apply to every tool:**
 
 1. Every tool takes an absolute **`workingDirectory`** (the server has no cwd).
-2. Every JHipster invocation runs **non-interactively** (`--force`, plus `--skip-git` where the command accepts it, and `CI=true`). Nothing can answer a prompt, so a command that asks a question fails at once.
+2. Every JHipster invocation runs **non-interactively** (`--force`, plus `--skip-git` on `jhipster jdl` and app generation, and `CI=true`). Nothing can answer a prompt, so a command that asks a question fails at once.
 
 ## The thirteen tools
 
