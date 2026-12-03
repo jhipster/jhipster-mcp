@@ -278,9 +278,34 @@ const DEPLOYMENT_TYPES = new Set(["docker-compose", "kubernetes"]);
 const APP_FOLDER = /^[A-Za-z0-9._-]+$/; // folder name / simple relative segment
 const SAFE_VALUE = /^[A-Za-z0-9_./@-]+$/; // unquoted JDL token; else JSON-quoted
 
-function renderDeploymentValue(value: string | number | boolean): string {
-  if (typeof value === "string" && !SAFE_VALUE.test(value)) return JSON.stringify(value);
+// Deployment keys the JDL grammar types as STRING, which must be quoted even when the value is a plain word
+const JDL_STRING_KEYS = new Set(["directoryPath", "dockerRepositoryName", "dockerPushCommand", "ingressDomain", "kubernetesStorageClassName", "adminPassword"]);
+// Patterns JHipster's JDL validator applies to deployment values (lib/jdl/core/parsing/validator.ts)
+const JDL_APPS_FOLDER = /^[A-Za-z]\w*$/;
+const JDL_REPO_NAME = /^((?:https?:\/\/)?(?:[\w-]+\.)+[\w-]+(?:[:/?#][\w\-._~:/?#[\]@!$&'()*+,;=]*)?|[a-zA-Z0-9]+)$/;
+
+function renderDeploymentValue(key: string, value: string | number | boolean): string {
+  if (typeof value === "string" && (JDL_STRING_KEYS.has(key) || !SAFE_VALUE.test(value))) return JSON.stringify(value);
   return String(value);
+}
+
+/**
+ * Reasons JHipster's JDL would reject the `deployment { ... }` block for this config, though the deployment
+ * generators accept it. Empty when the block can go in a JDL file as is.
+ */
+export function deploymentJdlProblems(cfg: DeploymentConfig): string[] {
+  const problems: string[] = [];
+  const badFolders = cfg.appsFolders.filter((app) => !JDL_APPS_FOLDER.test(app));
+  if (badFolders.length) {
+    problems.push(`appsFolders names must start with a letter and hold only letters, digits and _ (${badFolders.join(", ")})`);
+  }
+  for (const key of ["dockerRepositoryName", "ingressDomain"]) {
+    const value = cfg.options?.[key];
+    if (typeof value === "string" && !JDL_REPO_NAME.test(value)) {
+      problems.push(`${key} must be a domain or URL, or only letters and digits (${value})`);
+    }
+  }
+  return problems;
 }
 
 /**
@@ -296,7 +321,7 @@ export function buildDeploymentJdl(cfg: DeploymentConfig): string {
     throw new Error("A deployment requires at least one entry in appsFolders.");
   }
   for (const app of cfg.appsFolders) {
-    if (!APP_FOLDER.test(app)) {
+    if (!APP_FOLDER.test(app) || app === "." || app === "..") {
       throw new Error(`Invalid appsFolders entry "${app}": expected a folder name like "store".`);
     }
   }
@@ -314,7 +339,7 @@ export function buildDeploymentJdl(cfg: DeploymentConfig): string {
       }
       lines.push(`  ${key} [${value.join(", ")}]`);
     } else {
-      lines.push(`  ${key} ${renderDeploymentValue(value)}`);
+      lines.push(`  ${key} ${renderDeploymentValue(key, value)}`);
     }
   }
   lines.push("}");
