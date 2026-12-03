@@ -55,6 +55,8 @@ export interface ApplyJdlResult extends RunResult {
   backupPath?: string;
   /** Existing entities from the project that were merged into the JDL. */
   mergedEntities: string[];
+  /** The JDL JHipster ran, when the project's model was merged in. */
+  mergedJdl?: string;
   /**
    * When the project's model was merged in, the only entities whose code was regenerated. Undefined when every
    * entity was, because the project uses incremental changelogs.
@@ -392,7 +394,14 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       regenerate,
       onData: opts.onData,
     });
-    return { ...result, projectDir: opts.workingDirectory, dryRun: true, mergedEntities, regeneratedEntities: result.regenerated };
+    return {
+      ...result,
+      projectDir: opts.workingDirectory,
+      dryRun: true,
+      mergedEntities,
+      mergedJdl: mergedEntities.length ? jdl : undefined,
+      regeneratedEntities: result.regenerated,
+    };
   }
 
   // Snapshot the pristine project before writing the JDL or running --force,
@@ -400,7 +409,8 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   const backupPath = opts.backup ? await backupProject(opts.workingDirectory) : undefined;
 
   // JHipster only reads JDL files inside the project (it treats other paths as samples to download)
-  const filename = opts.filename ?? `.jhipster-mcp-${randomUUID().slice(0, 8)}.jdl`;
+  const named = Boolean(opts.filename);
+  const filename = named ? opts.filename! : `.jhipster-mcp-${randomUUID().slice(0, 8)}.jdl`;
   const file = path.join(opts.workingDirectory, filename);
   await writeFile(file, jdl, "utf8");
   try {
@@ -411,18 +421,19 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       regenerate,
       onData: opts.onData,
     });
-    const jdlPath = opts.filename ? file : undefined;
     return {
       ...result,
       projectDir: opts.workingDirectory,
-      jdlPath,
+      jdlPath: named ? file : undefined,
       dryRun: false,
       backupPath,
       mergedEntities,
+      mergedJdl: mergedEntities.length ? jdl : undefined,
       regeneratedEntities: result.regenerated,
     };
   } finally {
-    if (!opts.filename) await rm(file, { force: true });
+    // A failed cleanup mustn't hide the run's result, which may already have changed the project
+    if (!named) await rm(file, { force: true }).catch(() => {});
   }
 }
 
@@ -461,6 +472,13 @@ export function formatApplyResult(
   const merged = result.mergedEntities.length
     ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${regenerated(result.regeneratedEntities)} ${result.jdlPath ? `The full JDL is in ${result.jdlPath}.` : ""}`.trimEnd()
     : "";
+  // The merged JDL isn't saved, so show what JHipster parsed when it fails
+  const ran =
+    result.exitCode !== 0 && result.mergedJdl && !result.jdlPath
+      ? `\n\nThe JDL JHipster ran, with the project's model merged in:\n${result.mergedJdl}`
+      : "";
+  const temporary =
+    !result.dryRun && !result.jdlPath ? "\n\nThe JDL file in the command above was temporary and has been removed." : "";
 
-  return `${note}${body}\n\n${summary}${merged}${backup}`;
+  return `${note}${body}\n\n${summary}${merged}${ran}${temporary}${backup}`;
 }

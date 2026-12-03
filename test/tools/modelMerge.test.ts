@@ -320,4 +320,26 @@ describe("JDL for existing entities", () => {
       await tmp.cleanup();
     }
   });
+
+  it("shows the merged JDL when JHipster rejects it, since the file is gone", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_FAIL_ON = "jdl";
+    const { client, close } = await createMcpPair(registerSetOption);
+    try {
+      await project(tmp.path);
+      const res = await client.callTool({
+        name: "set_option",
+        arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /The JDL JHipster ran, with the project's model merged in:\n\/\/ The project's current model[\s\S]*entity Points \{/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
 });
