@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -100,14 +100,19 @@ export function registerGenerateDeployment(server: McpServer): void {
       for (const [k, v] of Object.entries(maybe)) {
         if (v !== undefined) options[k] = v;
       }
-      // Validates the folder names and values; the JDL is shown so it can go in the apps' JDL file
-      const jdl = buildDeploymentJdl({ deploymentType, appsFolders, options });
+      // Validates the folder names and values before any of them is used in a path
+      buildDeploymentJdl({ deploymentType, appsFolders, options });
 
       const parent = path.dirname(workingDirectory);
       const missing: string[] = [];
+      const discovery = new Map<string, string>();
       for (const app of appsFolders) {
-        const found = await access(path.join(parent, app, ".yo-rc.json")).then(() => true, () => false);
-        if (!found) missing.push(app);
+        const config = await readFile(path.join(parent, app, ".yo-rc.json"), "utf8").then(
+          (t) => (JSON.parse(t) as Record<string, Record<string, unknown>>)["generator-jhipster"] ?? {},
+          () => undefined,
+        );
+        if (!config) missing.push(app);
+        else discovery.set(app, typeof config.serviceDiscoveryType === "string" ? config.serviceDiscoveryType : "no");
       }
       if (missing.length) {
         return {
@@ -120,6 +125,24 @@ export function registerGenerateDeployment(server: McpServer): void {
           ],
         };
       }
+
+      // JHipster's deployment generators default to Eureka, which breaks apps that use Consul or no discovery
+      const notes: string[] = [];
+      const appDiscovery = [...new Set(discovery.values())];
+      if (serviceDiscoveryType === undefined) {
+        options.serviceDiscoveryType = appDiscovery.length === 1 ? appDiscovery[0]! : (appDiscovery.find((d) => d !== "no") ?? "no");
+        notes.push(`Used serviceDiscoveryType ${options.serviceDiscoveryType}, from the apps' .yo-rc.json.`);
+      }
+      if (appDiscovery.length > 1 || (serviceDiscoveryType !== undefined && appDiscovery[0] !== serviceDiscoveryType)) {
+        notes.push(
+          `Warning: the apps' service discovery (${[...discovery].map(([a, d]) => `${a}: ${d}`).join(", ")}) doesn't match serviceDiscoveryType ${options.serviceDiscoveryType}, so they may not find each other.`,
+        );
+      }
+      if (dockerRepositoryName !== undefined && deploymentType === "docker-compose") {
+        notes.push("JHipster uses dockerRepositoryName only for Kubernetes. Docker Compose runs the images built locally, named after each app.");
+      }
+      // The JDL is shown so the deployment can go in the apps' JDL file
+      const jdl = buildDeploymentJdl({ deploymentType, appsFolders, options });
 
       // JHipster 9.4 can't apply a JDL file with only a deployment block (it generates a default app instead), so
       // answer the deployment generator's questions in its .yo-rc.json and run it with --defaults
@@ -147,7 +170,7 @@ export function registerGenerateDeployment(server: McpServer): void {
         onData: makeProgressReporter(extra),
       });
       const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
-      const text = `${result.exitCode === 0 ? "Succeeded" : "Failed"} (exit ${result.exitCode}). ${summary}\n\nTo keep the deployment with the apps' JDL, add:\n${jdl}\n\n${formatRunResult(result)}`;
+      const text = `${result.exitCode === 0 ? "Succeeded" : "Failed"} (exit ${result.exitCode}). ${summary}${notes.map((n) => `\n${n}`).join("")}\n\nTo keep the deployment with the apps' JDL, add:\n${jdl}\n\n${formatRunResult(result)}`;
 
       return {
         isError: result.exitCode !== 0,
