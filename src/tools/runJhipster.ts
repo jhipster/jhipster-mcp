@@ -24,7 +24,7 @@ const ALLOWED_SUBCOMMANDS = new Set([
   "completion",
 ]);
 
-const ARG_PATTERN = /^[A-Za-z0-9_./=:@,+-]+$/;
+export const ARG_PATTERN = /^[A-Za-z0-9_./=:@,+-]+$/;
 
 const inputShape = {
   workingDirectory: z

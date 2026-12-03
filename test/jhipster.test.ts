@@ -97,6 +97,61 @@ describe("runJhipster", () => {
     }
   });
 
+  it("fails at once when the generator prompts, instead of waiting for an answer", async () => {
+    const fake = await installFakeJhipster();
+    try {
+      const started = Date.now();
+      const result = await runJhipster({
+        cwd: tmp.path,
+        args: ["languages"],
+        env: { FAKE_JHIPSTER_PROMPT: "Would you like to enable internationalization support?" },
+        timeoutMs: 10_000,
+      });
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /force closed the prompt/);
+      assert.match(result.stderr, /asked an interactive question/);
+      assert.ok(Date.now() - started < 5_000, "runJhipster waited for an answer to the prompt");
+    } finally {
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  });
+
+  it("keeps a multi-byte character that arrives split across chunks", async () => {
+    const fake = await installFakeJhipster();
+    try {
+      const result = await runJhipster({
+        cwd: tmp.path,
+        args: ["info"],
+        env: { FAKE_JHIPSTER_SPLIT_UTF8: "1" },
+      });
+      assert.equal(result.stdout, "█\n");
+      assert.equal(result.stderr, "█\n");
+    } finally {
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  });
+
+  it("stops the generator and says so when stderr overflows the buffer", async () => {
+    const fake = await installFakeJhipster();
+    try {
+      const started = Date.now();
+      const result = await runJhipster({
+        cwd: tmp.path,
+        args: ["info"],
+        env: { FAKE_JHIPSTER_STDERR_FLOOD: "1" },
+        maxBufferBytes: 16 * 1024,
+        timeoutMs: 20_000,
+      });
+      assert.match(result.stderr, /process terminated/);
+      assert.ok(Date.now() - started < 10_000, "the flooding generator was left running");
+    } finally {
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  });
+
   it("propagates a non-zero exit code and captures stderr", async () => {
     const fake = await installFakeJhipster();
     try {

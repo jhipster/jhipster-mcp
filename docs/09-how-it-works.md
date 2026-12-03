@@ -28,12 +28,13 @@ src/
 
 All CLI execution funnels through one `runJhipster()` function. It:
 
-- spawns `jhipster` with **`shell: false`** (no shell, so no metacharacter injection) and `CI=true` (forces non-interactive),
+- spawns `jhipster` with **`shell: false`** (no shell, so no metacharacter injection), `CI=true` and stdin ignored, so a prompt fails at once instead of waiting; when inquirer reports a closed prompt, the result says to pass the answer as an option,
 - streams stdout/stderr through an `onData` hook (that's what feeds progress notifications) while buffering for the final result,
-- enforces a **timeout** (10 min default) and a **max output buffer** (8 MB), killing the child if either is exceeded,
+- decodes output as UTF-8 on the stream, so a character split across chunks stays intact,
+- enforces a **timeout** (10 min default) and a **max output buffer** (8 MB, stdout and stderr together), killing the child and noting it in stderr if either is exceeded,
 - turns a missing binary (`ENOENT`) into a clear "install generator-jhipster globally" message.
 
-Every invocation appends `--force --skip-git`. The server never runs `jhipster` interactively. The spawn command and arguments are resolved through `config.ts`: an unpinned setup runs the global `jhipster`, a pinned `JHIPSTER_MCP_GENERATOR_VERSION` dispatches via `npx`, and `JHIPSTER_MCP_DEFAULT_ARGS` are appended here. The sandbox root (`JHIPSTER_MCP_ROOT`) is **not** enforced in this wrapper — it's checked at the user-facing boundary (tool handlers, `applyJdl`, resource `dirOf`) so the isolated preview/export temp dirs, which live outside any root, aren't rejected.
+Every invocation passes `--force`, and only `jdl` runs and app generation also pass `--skip-git` (JHipster 9.4 rejects it on `ci-cd`, `export-jdl`, `docker-compose` and `kubernetes`). The server never runs `jhipster` interactively. The spawn command and arguments are resolved through `config.ts`: an unpinned setup runs the global `jhipster`, a pinned `JHIPSTER_MCP_GENERATOR_VERSION` dispatches via `npx`, and `JHIPSTER_MCP_DEFAULT_ARGS` are appended here. The sandbox root (`JHIPSTER_MCP_ROOT`) is **not** enforced in this wrapper — it's checked at the user-facing boundary (tool handlers, `applyJdl`, resource `dirOf`) so the isolated preview/export temp dirs, which live outside any root, aren't rejected.
 
 ## Applying JDL (`apply.ts`)
 

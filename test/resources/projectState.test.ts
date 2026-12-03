@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { registerProjectState } from "../../src/resources/projectState.js";
 import { createMcpPair } from "../helpers/mcp.js";
+import { installFakeJhipster } from "../helpers/fakeJhipster.js";
 
 function firstText(result: { contents: Array<Record<string, unknown>> }): string {
   const c = result.contents[0]!;
@@ -111,6 +112,26 @@ describe("project-state resources", () => {
       assert.match(firstText(result), /nothing to export/i);
     } finally {
       await close();
+      await cleanup();
+    }
+  });
+
+  it("exports the JDL of a JHipster project", async () => {
+    const { dir, cleanup } = await makeProject();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerProjectState);
+    const previous = process.env.FAKE_JHIPSTER_EXPORT_JDL;
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = "entity Weight {\n  weight Float\n}\n";
+    try {
+      await writeFile(path.join(dir, ".yo-rc.json"), JSON.stringify({ "generator-jhipster": {} }), "utf8");
+      const result = await client.readResource({ uri: uri("jdl", dir) });
+      assert.match(firstText(result), /entity Weight \{/);
+    } finally {
+      if (previous === undefined) delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
+      else process.env.FAKE_JHIPSTER_EXPORT_JDL = previous;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
       await cleanup();
     }
   });

@@ -49,7 +49,7 @@ Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/app
 - **ESM with `.js` import extensions** in TypeScript source (e.g. `import { runJhipster } from "../jhipster.js"`). Required for Node ESM resolution; tsup/tsx honor it.
 - **Tool schemas use zod raw shapes** (a plain object of zod validators), passed as `inputSchema` to `server.registerTool(name, { title, description, inputSchema }, handler)`.
 - **Every tool takes an absolute `workingDirectory`.** The server has no notion of a cwd. Validate it via `assertDirectoryExists` (already done inside `runJhipster`).
-- **Non-interactive always.** Append `--force --skip-git` to every generator invocation; the spawn wrapper sets `CI=true`. Never run `jhipster` interactively.
+- **Non-interactive always.** Pass `--force` to every generator invocation, and `--skip-git` only to `jhipster jdl` and app generation; JHipster 9.4 rejects `--skip-git` on `ci-cd`, `export-jdl`, `docker-compose` and `kubernetes` ("unknown option"). The spawn wrapper sets `CI=true` and ignores stdin, so a generator that prompts fails at once (with a hint to pass the answer as an option) instead of waiting for the timeout. Never run `jhipster` interactively.
 - **Spawn with `shell: false`** — no shell. Validate any user-influenced args (see `run_jhipster`'s allowlist + `ARG_PATTERN`).
 - **JDL injection guard:** entity/field/type/package names are validated against strict regex in [src/jdl/builders.ts](src/jdl/builders.ts). Reuse those builders rather than hand-concatenating JDL.
 - Handlers return `{ isError, content: [{ type: "text", text }] }`. A thrown error is also surfaced by the SDK as an `isError` result.
@@ -66,7 +66,7 @@ Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/app
 
 - Runner: Node's built-in `node:test` driven by `tsx` — **no Jest/Vitest.**
 - Tools/resources are tested through a **real in-memory MCP client+server pair** ([test/helpers/mcp.ts](test/helpers/mcp.ts)), not by calling handlers directly.
-- The `jhipster` CLI is faked by [test/helpers/fakeJhipster.ts](test/helpers/fakeJhipster.ts): it writes a fake `jhipster` script to a temp dir, prepends it to `PATH`, and echoes `{cwd, args}` as JSON. Use `FAKE_JHIPSTER_EXIT` / `FAKE_JHIPSTER_STDERR` to simulate failures. Always `restorePath()` + `cleanup()` in a `finally`.
+- The `jhipster` CLI is faked by [test/helpers/fakeJhipster.ts](test/helpers/fakeJhipster.ts): it writes a fake `jhipster` script to a temp dir, prepends it to `PATH`, and echoes `{cwd, args}` as JSON. Use `FAKE_JHIPSTER_EXIT` / `FAKE_JHIPSTER_STDERR` to simulate failures. Like JHipster 9.4, it rejects `--ci-cd=<x>` and `--skip-git` on `ci-cd` and `export-jdl`, and `FAKE_JHIPSTER_PROMPT` makes it ask a question that fails when stdin closes. The JSDoc in that file lists the other `FAKE_JHIPSTER_*` options. Always `restorePath()` + `cleanup()` in a `finally`.
 - Gotcha: on macOS, `/var/folders/...` canonicalizes to `/private/var/folders/...` — compare against `fs.realpath(dir)`, not the raw temp path.
 
 ## Gotchas

@@ -14,6 +14,10 @@ export interface FakeJhipster {
  *   - prints `[fake-jhipster] cwd=<cwd> args=<json>` to stdout
  *   - exits with code from FAKE_JHIPSTER_EXIT (default 0)
  *   - optionally writes FAKE_JHIPSTER_STDERR to stderr
+ *   - rejects options JHipster 9.4 rejects (`--ci-cd=<x>`, `--skip-git` on ci-cd and export-jdl)
+ *   - with FAKE_JHIPSTER_PROMPT, asks that question and, when stdin closes, fails like inquirer does
+ *   - with FAKE_JHIPSTER_SPLIT_UTF8, writes "█" to stdout and stderr split across two writes
+ *   - with FAKE_JHIPSTER_STDERR_FLOOD, writes to stderr until it's killed
  */
 export async function installFakeJhipster(): Promise<FakeJhipster> {
   const binDir = await mkdtemp(path.join(tmpdir(), "fake-jhipster-"));
@@ -22,6 +26,41 @@ export async function installFakeJhipster(): Promise<FakeJhipster> {
 const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
+
+// Reject options JHipster 9.4 rejects, with its error message
+const unknown = args.find(
+  a => a.startsWith("--ci-cd=") || (a === "--skip-git" && ["ci-cd", "export-jdl"].includes(args[0])),
+);
+if (unknown) {
+  process.stderr.write("error: unknown option '" + unknown + "'\\n");
+  process.exit(1);
+}
+// FAKE_JHIPSTER_PROMPT: ask a question and wait for an answer on stdin, as a generator prompt does
+if (process.env.FAKE_JHIPSTER_PROMPT) {
+  process.stdout.write("? " + process.env.FAKE_JHIPSTER_PROMPT + "\\n");
+  process.stdin.on("data", () => process.exit(0));
+  process.stdin.on("end", () => {
+    process.stderr.write("ExitPromptError: User force closed the prompt with 0 null\\n");
+    process.exit(1);
+  });
+  process.stdin.on("error", () => process.exit(1));
+  return;
+}
+// FAKE_JHIPSTER_SPLIT_UTF8: "█" is E2 96 88; send the first two bytes, then the rest a moment later
+if (process.env.FAKE_JHIPSTER_SPLIT_UTF8) {
+  process.stdout.write(Buffer.from([0xe2, 0x96]));
+  process.stderr.write(Buffer.from([0xe2, 0x96]));
+  setTimeout(() => {
+    process.stdout.write(Buffer.from([0x88, 0x0a]));
+    process.stderr.write(Buffer.from([0x88, 0x0a]), () => process.exit(0));
+  }, 100);
+  return;
+}
+// FAKE_JHIPSTER_STDERR_FLOOD: keep writing to stderr until killed
+if (process.env.FAKE_JHIPSTER_STDERR_FLOOD) {
+  setInterval(() => process.stderr.write("x".repeat(1024)), 1);
+  return;
+}
 
 // export-jdl <file>: write a JDL file so the upgrade preview can regenerate from it.
 if (args[0] === "export-jdl" && args[1]) {
