@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
 import { parseFileChanges, summarizeChanges } from "./result.js";
-import { buildBlueprintsArgs } from "./jdl/builders.js";
+import { buildBlueprintsArgs, checkConfigValues } from "./jdl/builders.js";
 import { assertWithinRoot } from "./config.js";
 import type { OnData } from "./progress.js";
 
@@ -202,6 +202,8 @@ export async function regenerateProjectIsolated(opts: {
  */
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
+  const configIssues = checkConfigValues(opts.jdl);
+  if (configIssues.length) throw new Error(`Nothing was generated.\n${configIssues.join("\n")}`);
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];
 

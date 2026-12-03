@@ -66,7 +66,7 @@ export function deriveCommands(facts: {
     const gw = facts.hasWrapper ? "./gradlew" : "gradle";
     commands.push(
       { category: "run", command: gw, description: "Start the backend in dev mode (Spring Boot)." },
-      { category: "test", command: `${gw} test`, description: "Run backend tests." },
+      { category: "test", command: `${gw} test integrationTest`, description: "Run backend unit and integration tests." },
       { category: "package", command: `${gw} -Pprod clean bootJar`, description: "Build the production jar (prod profile)." },
       { category: "docker", command: `${gw} -Pprod bootJar jibDockerBuild`, description: "Build a Docker image (prod)." },
     );

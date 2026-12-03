@@ -33,7 +33,7 @@ The five JDL-applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, 
 
 ### `validate_jdl`
 
-Checks JDL for errors **without modifying any project**. Runs a fast local structural lint (empty input, unbalanced braces) first, then generates from the JDL in an isolated throwaway directory and discards it — so syntax/semantic errors surface before a real run.
+Checks JDL for errors **without modifying any project**. Runs a fast local lint first (empty input, unbalanced braces, and values JHipster doesn't accept for applicationType, authenticationType, databaseType, clientFramework and buildTool, which its parser lets through), then generates from the JDL in an isolated throwaway directory and discards it — so syntax/semantic errors surface before a real run.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
