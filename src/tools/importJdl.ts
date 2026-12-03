@@ -15,8 +15,8 @@ const inputShape = {
   jdlFilename: z
     .string()
     .regex(JDL_FILENAME, "Use a file name like changes.jdl, without folders.")
-    .default("changes.jdl")
-    .describe("Filename used to persist the JDL inside the project."),
+    .optional()
+    .describe("Save the JDL in the project under this name. Omit it to leave no file behind; the project's model is in .jhipster/."),
   dryRun: z
     .boolean()
     .default(false)

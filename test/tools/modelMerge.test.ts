@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { registerAddRelationship } from "../../src/tools/addRelationship.js";
 import { registerSetOption } from "../../src/tools/setOption.js";
@@ -31,13 +31,22 @@ async function project(dir: string): Promise<void> {
 
 afterEach(() => {
   delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
+  delete process.env.FAKE_JHIPSTER_ECHO_JDL;
 });
+
+/** The JDL the fake jhipster was given (FAKE_JHIPSTER_ECHO_JDL). */
+function echoedJdl(text: string): string {
+  const line = /\[fake-jhipster\] jdl=(".*")/.exec(text)?.[1];
+  assert.ok(line, text);
+  return JSON.parse(line!) as string;
+}
 
 describe("JDL for existing entities", () => {
   it("add_relationship includes the project's entities and marks User as built in", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_ECHO_JDL = "1";
     const { client, close } = await createMcpPair(registerAddRelationship);
     try {
       await project(tmp.path);
@@ -51,7 +60,7 @@ describe("JDL for existing entities", () => {
         },
       });
       assert.equal((res as { isError?: boolean }).isError ?? false, false);
-      const jdl = await readFile(path.join(tmp.path, "relationship-Points-ManyToOne-User.jdl"), "utf8");
+      const jdl = echoedJdl(getText(res as never));
       assert.match(jdl, /@ChangelogDate\("20261203062615"\)\nentity Points \{/);
       assert.match(jdl, /paginate Points with infinite-scroll/);
       assert.match(jdl, /Points\{user\(login\)\} to User with builtInEntity/);
@@ -69,14 +78,15 @@ describe("JDL for existing entities", () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_ECHO_JDL = "1";
     const { client, close } = await createMcpPair(registerSetOption);
     try {
       await project(tmp.path);
-      await client.callTool({
+      const res = await client.callTool({
         name: "set_option",
         arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
       });
-      const jdl = await readFile(path.join(tmp.path, "option-service.jdl"), "utf8");
+      const jdl = echoedJdl(getText(res as never));
       assert.match(jdl, /entity Points \{/);
       assert.match(jdl, /service Points with serviceClass/);
     } finally {

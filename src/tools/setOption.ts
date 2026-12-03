@@ -62,7 +62,6 @@ export function registerSetOption(server: McpServer): void {
       const result = await applyJdl({
         workingDirectory,
         jdl,
-        filename: `option-${option}.jdl`,
         dryRun,
         backup,
         onData: makeProgressReporter(extra),
