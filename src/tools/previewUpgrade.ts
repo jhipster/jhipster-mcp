@@ -81,6 +81,18 @@ export function registerPreviewUpgrade(server: McpServer): void {
           };
         }
 
+        if (regen.regenResult.exitCode !== 0) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: `Regenerating the project${targetVersion ? ` with generator-jhipster@${targetVersion}` : ""} failed (jhipster jdl exit ${regen.regenResult.exitCode}), so there's nothing to compare.\n${regen.regenResult.stderr.trim().slice(-2000)}`,
+              },
+            ],
+          };
+        }
+
         const diff = await diffTrees(workingDirectory, regen.dir, {
           // Config + the staged JDL aren't source we want in the diff.
           ignoreFile: (rel) =>

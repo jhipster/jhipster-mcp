@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
-import { applyJdl, formatApplyResult } from "../apply.js";
+import { applyJdl, formatApplyResult, JDL_FILENAME } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 
 const inputShape = {
@@ -14,6 +14,7 @@ const inputShape = {
     .describe("JDL source to apply (entities, relationships, options, etc.)."),
   jdlFilename: z
     .string()
+    .regex(JDL_FILENAME, "Use a file name like changes.jdl, without folders.")
     .default("changes.jdl")
     .describe("Filename used to persist the JDL inside the project."),
   dryRun: z

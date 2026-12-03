@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
+import path from "node:path";
+import { applyJdl } from "../../src/apply.js";
 import { registerImportJdl } from "../../src/tools/importJdl.js";
 import { registerAddEntity } from "../../src/tools/addEntity.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
@@ -58,6 +60,35 @@ describe("dryRun flag", () => {
       await fake.cleanup();
       await tmp.cleanup();
     }
+  });
+
+  it("import_jdl refuses a jdlFilename outside the project", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerImportJdl);
+    try {
+      const project = path.join(tmp.path, "project");
+      await mkdir(project);
+      const res = (await client.callTool({
+        name: "import_jdl",
+        arguments: { workingDirectory: project, jdl: "entity Foo { bar String }", jdlFilename: "../escaped.jdl" },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError, true);
+      assert.match(getText(res), /without folders/);
+      assert.deepEqual(await readdir(tmp.path), ["project"]);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("applyJdl refuses a filename with folders", async () => {
+    await assert.rejects(
+      applyJdl({ workingDirectory: process.cwd(), jdl: "entity Foo {}", filename: "/tmp/escaped.jdl" }),
+      /Invalid JDL filename/,
+    );
   });
 
   it("add_entity dryRun previews without writing the entity JDL file", async () => {

@@ -2,7 +2,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
-import { applyJdl, formatApplyResult } from "../apply.js";
+import { applyJdl, formatApplyResult, JDL_FILENAME } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import {
@@ -81,6 +81,7 @@ const inputShape = {
     ),
   jdlFilename: z
     .string()
+    .regex(JDL_FILENAME, "Use a file name like app.jdl, without folders.")
     .default("app.jdl")
     .describe("Filename used to persist the JDL inside the target directory."),
   dryRun: z
