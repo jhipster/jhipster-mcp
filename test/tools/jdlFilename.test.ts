@@ -64,7 +64,6 @@ describe("jdlFilename", () => {
   for (const [filename, reason] of [
     ["../escaped.jdl", /inside/],
     ["jdl/../../escaped.jdl", /inside/],
-    ["/tmp/escaped.jdl", /inside/],
     [".yo-rc.json", /\.jdl or \.jh/],
     ["model.txt", /\.jdl or \.jh/],
     ["--help.jdl", /can't start with "-"/],
@@ -81,6 +80,15 @@ describe("jdlFilename", () => {
       });
     });
   }
+
+  it("refuses an absolute path outside the project", async () => {
+    await withProject(async ({ tmp, call }) => {
+      const res = await call({ jdlFilename: path.join(tmp.path, "escaped.jdl") });
+      assert.equal(res.isError, true);
+      assert.match(getText(res), /inside/);
+      assert.deepEqual(await readdir(tmp.path), ["project"]);
+    });
+  });
 
   it("refuses to write through a symlinked JDL file", async () => {
     await withProject(async ({ tmp, project, call }) => {

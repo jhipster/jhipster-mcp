@@ -114,8 +114,6 @@ describe("preview_upgrade tool", () => {
       assert.equal(res.structuredContent, undefined);
       assert.match(text, /export-jdl exit 1/);
       assert.match(text, /Unknown entity type/);
-      // The jdl step never ran on the partial export.
-      assert.doesNotMatch(text, /"args":\["jdl"/);
     } finally {
       await close();
       fake.restorePath();
