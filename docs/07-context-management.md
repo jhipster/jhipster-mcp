@@ -64,7 +64,8 @@ The server runs cheap guards **before** spawning JHipster:
 
 - `workingDirectory` must be an absolute path that exists.
 - `create_app_from_jdl` refuses a non-empty directory.
-- `validate_jdl` runs a local lint (empty input, unbalanced braces) with no spawn at all.
+- `validate_jdl` runs a local lint (empty input, unbalanced braces, config values JHipster doesn't accept) with no spawn at all. The applying tools run the config value check too, and refuse before generating anything. When a blueprint is passed or declared in the JDL or `.yo-rc.json`, these values come back as warnings instead, since a blueprint can add its own.
+- Every tool except `run_jhipster` refuses `--help`, `-h`, `--version` and `-V` in `extraArgs`. JHipster prints its usage or version, generates nothing and exits 0, which would look like success.
 - `run_jhipster` checks the subcommand allowlist and arg pattern.
 
 If a guard fails, you get a plain error message and **nothing is generated** — no half-written project to clean up. These pre-flight errors are returned as errors *without* structured output (the structured schema only describes successful generator runs).

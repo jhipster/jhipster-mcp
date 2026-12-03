@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile, readFile, readdir, rm, access, constants } from "node:fs/promises";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import type { StructuredRunResult } from "../../src/result.js";
 import { registerImportJdl } from "../../src/tools/importJdl.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
@@ -113,6 +114,30 @@ describe("safe-apply backup", () => {
       // Sanity: the JDL was still applied to the project.
       const remaining = await readdir(tmp.path);
       assert.ok(remaining.includes("changes.jdl"));
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("refuses --version in extraArgs before taking a backup or writing the JDL", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerImportJdl);
+    const backups = async () => (await readdir(tmpdir())).filter((e) => e.startsWith("jhipster-mcp-backup-")).sort();
+    try {
+      await seedProject(tmp.path);
+      const before = await backups();
+      const res = (await client.callTool({
+        name: "import_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "entity Foo { bar String }", backup: true, extraArgs: ["--version"] },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError, true);
+      assert.match(getText(res), /--version only prints JHipster's version/);
+      assert.deepEqual(await backups(), before, "no backup should be taken");
+      assert.equal(await exists(path.join(tmp.path, "changes.jdl")), false, "the JDL must not be written");
     } finally {
       await close();
       fake.restorePath();

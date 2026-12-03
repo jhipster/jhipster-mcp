@@ -109,4 +109,21 @@ describe("validate_jdl tool", () => {
       await close();
     }
   });
+
+  it("warns about a config value instead of refusing it when the JDL declares a blueprint", async () => {
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerValidateJdl);
+    try {
+      const res = (await client.callTool({
+        name: "validate_jdl",
+        arguments: { jdl: "application { config { baseName a blueprints [generator-jhipster-svelte] clientFramework svelte } }" },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError ?? false, false);
+      assert.match(getText(res), /^Warning: clientFramework svelte isn't a value JHipster accepts\..*A declared blueprint may accept it\.\n\nJDL is valid/s);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  });
 });

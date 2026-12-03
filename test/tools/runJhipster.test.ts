@@ -69,6 +69,25 @@ describe("run_jhipster tool", () => {
     }
   });
 
+  it("forwards --help, which only run_jhipster allows", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerRunJhipster);
+    try {
+      const res = (await client.callTool({
+        name: "run_jhipster",
+        arguments: { workingDirectory: tmp.path, subcommand: "jdl", args: ["--help"] },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError ?? false, false);
+      assert.match(getText(res), /"args":\["jdl","--help","--force"\]/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
   it("does not duplicate --force when already supplied", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();

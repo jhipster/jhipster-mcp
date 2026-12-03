@@ -48,7 +48,7 @@ const inputShape = {
   extraArgs: z
     .array(z.string())
     .default([])
-    .describe("Additional flags forwarded to `jhipster jdl`."),
+    .describe("Additional flags forwarded to `jhipster jdl`. --help, -h, --version and -V are refused, since they generate nothing."),
 };
 
 export function registerGenerateDeployment(server: McpServer): void {

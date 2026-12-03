@@ -50,7 +50,7 @@ Generator output (much of which arrives on **stderr**) is run through a parser t
 
 ## Input safety (`jdl/builders.ts`)
 
-The agent never hand-concatenates JDL into a shell command. Instead, tools call pure **builder functions** that validate every entity/field/type/package name against strict regexes before assembling the JDL string. `quickLintJdl()` does a fast, spawn-free structural check (empty input, unbalanced braces) so obviously-broken JDL is rejected without starting the generator.
+The agent never hand-concatenates JDL into a shell command. Instead, tools call pure **builder functions** that validate every entity/field/type/package name against strict regexes before assembling the JDL string. `quickLintJdl()` does a fast, spawn-free check (empty input, unbalanced braces, and `checkConfigValues()` for config values JHipster doesn't accept, with comments stripped first) so obviously-broken JDL is rejected without starting the generator.
 
 ## Resources & prompts
 

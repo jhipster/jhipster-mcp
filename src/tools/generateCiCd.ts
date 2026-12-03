@@ -15,7 +15,7 @@ const inputShape = {
   extraArgs: z
     .array(z.string())
     .default([])
-    .describe("Additional flags forwarded to `jhipster ci-cd`."),
+    .describe("Additional flags forwarded to `jhipster ci-cd`. --help, -h, --version and -V are refused, since they generate nothing."),
 };
 
 export function registerGenerateCiCd(server: McpServer): void {

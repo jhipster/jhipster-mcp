@@ -154,14 +154,14 @@ export function buildOptionJdl(opt: OptionEntry): string {
 }
 
 /**
- * Cheap, dependency-free structural lint of raw JDL. Catches the obvious
- * mistakes (empty input, unbalanced braces) instantly and without spawning
- * `jhipster` — useful both as a fast-fail and when the CLI is unavailable.
- * Curly braces are structural in JDL and never appear inside values, so this
- * check is free of false positives. Deeper semantic validation is delegated to
- * the generator via a dry run.
+ * Cheap, dependency-free lint of raw JDL. Catches the obvious mistakes (empty
+ * input, unbalanced braces, config values JHipster doesn't accept) instantly and
+ * without spawning `jhipster` — useful both as a fast-fail and when the CLI is
+ * unavailable. The config value check is skipped when the JDL or the project
+ * declares blueprints, since a blueprint can add its own values. Deeper semantic
+ * validation is delegated to the generator via a dry run.
  */
-export function quickLintJdl(jdl: string): string[] {
+export function quickLintJdl(jdl: string, opts: { projectUsesBlueprints?: boolean } = {}): string[] {
   const issues: string[] = [];
   if (jdl.trim().length === 0) {
     issues.push("JDL is empty.");
@@ -181,6 +181,84 @@ export function quickLintJdl(jdl: string): string[] {
   }
   if (depth > 0) {
     issues.push(`Unbalanced braces: ${depth} '{' left unclosed.`);
+  }
+  if (opts.projectUsesBlueprints || jdlDeclaresBlueprints(jdl)) return issues;
+  return [...issues, ...checkConfigValues(jdl)];
+}
+
+/**
+ * The values generator-jhipster accepts for config keys whose mistakes cost the most, from the `choices` in its
+ * `command.ts` files. Its JDL parser takes any value, so `databaseType postgresql` only fails partway through
+ * generation, and the bad value stays in .yo-rc.json. `angularX` is the pre-JHipster 8 name for angular, which the
+ * client generator still rewrites to `angular`.
+ */
+const CONFIG_CHOICES: Record<string, string[]> = {
+  applicationType: ["monolith", "gateway", "microservice"],
+  authenticationType: ["jwt", "oauth2", "session"],
+  databaseType: ["sql", "mongodb", "couchbase", "cassandra", "neo4j", "no"],
+  clientFramework: ["angular", "react", "vue", "no", "angularX"],
+  buildTool: ["maven", "gradle"],
+};
+
+const CONFIG_HINTS: Record<string, string> = {
+  databaseType: " For PostgreSQL, MySQL, MariaDB, Oracle or MSSQL, use databaseType sql and set prodDatabaseType.",
+};
+
+/**
+ * Blank out line and block comments, keeping newlines, double-quoted strings and `pattern(/.../)` regexes, so a
+ * comment can't look like config.
+ */
+export function stripJdlComments(jdl: string): string {
+  let out = "";
+  let i = 0;
+  while (i < jdl.length) {
+    const ch = jdl[i]!;
+    const regex = ch === "/" && out.trimEnd().endsWith("(");
+    if (ch === '"' || regex) {
+      let j = i + 1;
+      while (j < jdl.length && jdl[j] !== ch) j += jdl[j] === "\\" ? 2 : 1;
+      out += jdl.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === "/" && jdl[i + 1] === "/") {
+      while (i < jdl.length && jdl[i] !== "\n") i += 1;
+    } else if (ch === "/" && jdl[i + 1] === "*") {
+      const close = jdl.indexOf("*/", i + 2);
+      const end = close === -1 ? jdl.length : close + 2;
+      out += jdl.slice(i, end).replace(/[^\n]/g, " ");
+      i = end;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** The bodies of the JDL's application `config { ... }` blocks, with comments removed. */
+function configBlocks(jdl: string): string[] {
+  return [...stripJdlComments(jdl).matchAll(/\bconfig\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+}
+
+/** Whether any application config in the JDL names at least one blueprint. */
+export function jdlDeclaresBlueprints(jdl: string): boolean {
+  return configBlocks(jdl).some((block) => /(?<![\w-])blueprints\s*\[\s*[^\]\s]/.test(block));
+}
+
+/**
+ * Values in the JDL's application config blocks that core JHipster doesn't accept. Every occurrence of a key is
+ * checked. A blueprint can add its own values, so callers decide whether these refuse the run or only warn.
+ */
+export function checkConfigValues(jdl: string): string[] {
+  const issues: string[] = [];
+  for (const block of configBlocks(jdl)) {
+    for (const [key, choices] of Object.entries(CONFIG_CHOICES)) {
+      for (const match of block.matchAll(new RegExp(`(?<![\\w"-])${key}\\s+"?([^\\s",}]+)`, "g"))) {
+        const value = match[1]!;
+        if (!choices.includes(value)) {
+          issues.push(`${key} ${value} isn't a value JHipster accepts. Use one of: ${choices.join(", ")}.${CONFIG_HINTS[key] ?? ""}`);
+        }
+      }
+    }
   }
   return issues;
 }
