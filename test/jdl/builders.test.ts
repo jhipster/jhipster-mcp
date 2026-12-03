@@ -86,7 +86,12 @@ describe("analyzeAppConfig", () => {
 
   it("detects each missing key", () => {
     const a = analyzeAppConfig(`application { config { baseName a } }`);
-    assert.deepEqual(a.missing.sort(), ["authentication", "clientFramework", "database"]);
+    assert.deepEqual(a.missing.sort(), ["authentication", "clientFramework"]);
+  });
+
+  it("never asks about the database, which JHipster defaults", () => {
+    const onlyProd = `application { config { baseName a, prodDatabaseType postgresql, authenticationType jwt, clientFramework angular } }`;
+    assert.deepEqual(analyzeAppConfig(onlyProd).missing, []);
   });
 
   it("counts multiple application blocks (microservices)", () => {
@@ -96,19 +101,6 @@ describe("analyzeAppConfig", () => {
 });
 
 describe("configLinesFromAnswers", () => {
-  it("expands a SQL prod database to three lines", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "postgresql" }), [
-      "databaseType sql",
-      "prodDatabaseType postgresql",
-      "devDatabaseType h2Disk",
-    ]);
-  });
-
-  it("maps mongodb to a single databaseType line and 'none' to no", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "mongodb" }), ["databaseType mongodb"]);
-    assert.deepEqual(configLinesFromAnswers({ database: "none" }), ["databaseType no"]);
-  });
-
   it("maps auth and client (client 'none' → no)", () => {
     assert.deepEqual(configLinesFromAnswers({ authentication: "oauth2", clientFramework: "none" }), [
       "authenticationType oauth2",
@@ -117,7 +109,7 @@ describe("configLinesFromAnswers", () => {
   });
 
   it("ignores unknown values defensively", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "rm -rf", authentication: "bogus" }), []);
+    assert.deepEqual(configLinesFromAnswers({ authentication: "bogus", clientFramework: "rm -rf" }), []);
   });
 });
 
