@@ -18,7 +18,11 @@ const inputShape = {
   kind: z
     .enum(["OneToOne", "OneToMany", "ManyToOne", "ManyToMany"])
     .describe("Relationship cardinality."),
-  from: sideSchema.describe("Owning side of the relationship."),
+  from: sideSchema
+    .extend({
+      displayField: z.string().optional().describe("Field of the target shown in the UI, e.g. login for User."),
+    })
+    .describe("Owning side of the relationship."),
   to: sideSchema
     .extend({
       field: z.string().optional().describe("Optional back-reference field."),
