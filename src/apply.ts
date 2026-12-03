@@ -323,6 +323,10 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
 // Warnings that send agents the wrong way, with what to do instead
 const WARNING_NOTES: Array<[RegExp, string]> = [
   [/paginate option is deprecated/, " (Keep paginate: the JDL parser in this JHipster version doesn't accept pagination yet.)"],
+  [
+    /definitions as it is using a built-in Entity/,
+    " (Nothing to fix: JHipster only skips adding a back-reference to the built-in entity. The entity and its relationship are generated.)",
+  ],
 ];
 
 // Keys people (and agents) copy from .yo-rc.json that JDL derives from other options instead
