@@ -165,9 +165,9 @@ Generates a Docker Compose or Kubernetes deployment for one or more already-gene
 | `workingDirectory` | ✅ | A new folder next to the apps, such as `<parent>/docker-compose` (created if missing). |
 | `deploymentType` | ✅ | `docker-compose` or `kubernetes`. |
 | `appsFolders` | ✅ | App folder names to include, e.g. `["store", "invoice"]`. |
-| `dockerRepositoryName` | | Docker registry/repository prefix for images. |
+| `dockerRepositoryName` | | Docker registry/repository prefix for images. JHipster uses it only for Kubernetes; Docker Compose runs the locally built images. |
 | `monitoring` | | `no` / `prometheus`. |
-| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. |
+| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Defaults to the apps' own setting, from their `.yo-rc.json`; the result warns if the apps or this value disagree. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
 | `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
 

@@ -7,19 +7,20 @@ import { createMcpPair, getText } from "../helpers/mcp.js";
 import { installFakeJhipster } from "../helpers/fakeJhipster.js";
 import { makeTempDir } from "../helpers/tmpdir.js";
 
-async function apps(parent: string, ...names: string[]): Promise<void> {
-  for (const name of names) {
+async function apps(parent: string, discovery: Record<string, string | undefined>): Promise<void> {
+  for (const [name, serviceDiscoveryType] of Object.entries(discovery)) {
     await mkdir(path.join(parent, name));
-    await writeFile(path.join(parent, name, ".yo-rc.json"), JSON.stringify({ "generator-jhipster": { baseName: name, applicationType: "microservice" } }));
+    const config = { baseName: name, applicationType: "microservice", serviceDiscoveryType };
+    await writeFile(path.join(parent, name, ".yo-rc.json"), JSON.stringify({ "generator-jhipster": config }));
   }
 }
 
-async function deploy(args: Record<string, unknown>) {
+async function deploy(args: Record<string, unknown>, discovery: Record<string, string | undefined> = { store: undefined, invoice: undefined }) {
   const tmp = await makeTempDir();
   const fake = await installFakeJhipster();
   const { client, close } = await createMcpPair(registerGenerateDeployment);
   try {
-    await apps(tmp.path, "store", "invoice");
+    await apps(tmp.path, discovery);
     const dir = path.join(tmp.path, String(args.workingDirectory ?? "docker-compose"));
     const res = await client.callTool({ name: "generate_deployment", arguments: { ...args, workingDirectory: dir } });
     const yoRc = await readFile(path.join(dir, ".yo-rc.json"), "utf8").then((t) => JSON.parse(t)["generator-jhipster"], () => undefined);
@@ -41,9 +42,11 @@ describe("generate_deployment tool", () => {
         appsFolders: ["store", "invoice"],
         directoryPath: "../",
         dockerRepositoryName: "myuser",
+        serviceDiscoveryType: "no",
       });
       assert.match(text, /"args":\["docker-compose","--defaults","--force"\]/);
       assert.match(text, /deployment \{\n  deploymentType docker-compose\n  appsFolders \[store, invoice\]/);
+      assert.match(text, /JHipster uses dockerRepositoryName only for Kubernetes/);
     } finally {
       await tmp.cleanup();
     }
@@ -61,6 +64,33 @@ describe("generate_deployment tool", () => {
       assert.equal(yoRc.kubernetesNamespace, "jhipster");
       assert.equal(yoRc.kubernetesServiceType, "LoadBalancer");
       assert.match(text, /"args":\["kubernetes","--defaults","--force"\]/);
+    } finally {
+      await tmp.cleanup();
+    }
+  });
+
+  it("uses the apps' service discovery when none is given", async () => {
+    const { text, yoRc, tmp } = await deploy(
+      { deploymentType: "docker-compose", appsFolders: ["gateway", "store"] },
+      { gateway: "consul", store: "consul" },
+    );
+    try {
+      assert.equal(yoRc.serviceDiscoveryType, "consul");
+      assert.match(text, /Used serviceDiscoveryType consul, from the apps' \.yo-rc\.json\./);
+      assert.doesNotMatch(text, /Warning/);
+    } finally {
+      await tmp.cleanup();
+    }
+  });
+
+  it("warns when the apps' service discovery doesn't match", async () => {
+    const { text, yoRc, tmp } = await deploy(
+      { deploymentType: "docker-compose", appsFolders: ["gateway", "store"], serviceDiscoveryType: "eureka" },
+      { gateway: "consul", store: "consul" },
+    );
+    try {
+      assert.equal(yoRc.serviceDiscoveryType, "eureka");
+      assert.match(text, /Warning: the apps' service discovery \(gateway: consul, store: consul\) doesn't match serviceDiscoveryType eureka/);
     } finally {
       await tmp.cleanup();
     }
