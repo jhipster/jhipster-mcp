@@ -14,8 +14,10 @@ export interface StructuredRunResult {
   dryRun: boolean;
   /** Entity names declared in the applied JDL (empty when not applicable). */
   entities: string[];
-  /** Files the generator reported touching, parsed from its output. */
+  /** Files the generator reported touching, at most MAX_FILES_LISTED, with overwrites and conflicts first. */
   filesChanged: FileChange[];
+  /** How many files had each action ("create", "force", "conflict", ...), counting every file. */
+  fileCounts: Record<string, number>;
   /** Warning lines surfaced by the generator. */
   warnings: string[];
   /** Absolute path to a pre-generation backup of the project, when one was taken. */
@@ -32,6 +34,7 @@ export const structuredOutputShape = {
   dryRun: z.boolean(),
   entities: z.array(z.string()),
   filesChanged: z.array(z.object({ action: z.string(), path: z.string() })),
+  fileCounts: z.record(z.string(), z.number()),
   warnings: z.array(z.string()),
   backupPath: z.string().optional(),
 };
@@ -90,19 +93,37 @@ export function parseWarnings(output: string): string[] {
   return [...seen];
 }
 
+// A new app creates hundreds of files; listing them all costs an agent thousands of tokens and tells it little
+const MAX_FILES_LISTED = 50;
+const ROUTINE = new Set(["create", "identical"]);
+
+function listedFiles(changes: FileChange[]): FileChange[] {
+  const notable = changes.filter((c) => !ROUTINE.has(c.action));
+  const routine = changes.filter((c) => ROUTINE.has(c.action));
+  return [...notable, ...routine].slice(0, MAX_FILES_LISTED);
+}
+
+function countFiles(changes: FileChange[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const c of changes) counts[c.action] = (counts[c.action] ?? 0) + 1;
+  return counts;
+}
+
 /** Build the structured result from a raw run result plus optional context. */
 export function toStructuredResult(
   r: { command: string; exitCode: number; stdout: string; stderr: string },
   opts: { jdl?: string; dryRun?: boolean; backupPath?: string } = {},
 ): StructuredRunResult {
   const combined = `${r.stdout}\n${r.stderr}`;
+  const changes = parseFileChanges(combined);
   const result: StructuredRunResult = {
     command: r.command,
     exitCode: r.exitCode,
     success: r.exitCode === 0,
     dryRun: opts.dryRun ?? false,
     entities: opts.jdl ? extractEntities(opts.jdl) : [],
-    filesChanged: parseFileChanges(combined),
+    filesChanged: listedFiles(changes),
+    fileCounts: countFiles(changes),
     warnings: parseWarnings(combined),
   };
   if (opts.backupPath) result.backupPath = opts.backupPath;

@@ -74,6 +74,51 @@ describe("create_app_from_jdl tool", () => {
     }
   });
 
+  it("retries in a folder that only holds the JDL file a failed run left", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      await writeFile(path.join(tmp.path, "app.jdl"), "application { config { packageFolder org/x } }");
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }" },
+      });
+      assert.equal((res as { isError?: boolean }).isError ?? false, false, getText(res as never));
+      assert.equal(await readFile(path.join(tmp.path, "app.jdl"), "utf8"), "application { config { baseName demo } }");
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("explains a config key JDL doesn't have", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXIT = "1";
+    process.env.FAKE_JHIPSTER_STDERR = "ERROR! MismatchedTokenException: Found an invalid token 'packageFolder', at line: 4 and column: 5.";
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: {
+          workingDirectory: tmp.path,
+          jdl: "application {\n  config {\n    baseName blog\n    packageFolder org/jhipster/blog\n  }\n}",
+        },
+      });
+      assert.match(getText(res as never), /"packageFolder" isn't a JDL application config option\. JHipster derives it from packageName/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_EXIT;
+      delete process.env.FAKE_JHIPSTER_STDERR;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
   it("refuses to scaffold into a non-empty directory", async () => {
     const tmp = await makeTempDir();
     await writeFile(path.join(tmp.path, "existing.txt"), "hi");

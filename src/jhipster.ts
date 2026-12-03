@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { access, constants } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { stripAnsi } from "./result.js";
 import { getConfig, jhipsterCommand, jhipsterCommandForVersion } from "./config.js";
 
 export interface RunResult {
@@ -126,10 +129,44 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
   });
 }
 
+// The banner, per-file lines (counted in the change summary) and stack traces are most of JHipster's output
+const BANNER = /[█╗╔╚╝═║]/;
+const FILE_ACTION = /^\s*(create|force|identical|skip|remove|delete|add|rename)\s+\S/;
+const STACK_FRAME = /^\s+at\s/;
+const HEAD_LINES = 10;
+const TAIL_LINES = 40;
+
+/** Generator output without the noise, and at most HEAD_LINES + TAIL_LINES lines. */
+export function condenseOutput(text: string): { text: string; condensed: boolean } {
+  const all = stripAnsi(text).split("\n");
+  const kept = all
+    .filter((l) => !BANNER.test(l) && !FILE_ACTION.test(l) && !STACK_FRAME.test(l))
+    .filter((l, i, lines) => l.trim() !== "" || (i > 0 && lines[i - 1]!.trim() !== ""));
+  let condensed = kept.length < all.length - 1;
+  let lines = kept;
+  if (lines.length > HEAD_LINES + TAIL_LINES) {
+    const omitted = lines.length - HEAD_LINES - TAIL_LINES;
+    lines = [...lines.slice(0, HEAD_LINES), `… ${omitted} lines omitted …`, ...lines.slice(-TAIL_LINES)];
+    condensed = true;
+  }
+  return { text: lines.join("\n").trim(), condensed };
+}
+
+/**
+ * The run's command, exit code and condensed output. A full app generation prints thousands of lines, so when
+ * anything is left out, the full output goes to a log file and the text says where.
+ */
 export function formatRunResult(r: RunResult): string {
   const head = `$ ${r.command}\n(exit ${r.exitCode})`;
   const sections: string[] = [head];
-  if (r.stdout.trim()) sections.push(`--- stdout ---\n${r.stdout.trimEnd()}`);
-  if (r.stderr.trim()) sections.push(`--- stderr ---\n${r.stderr.trimEnd()}`);
+  const stdout = condenseOutput(r.stdout);
+  const stderr = condenseOutput(r.stderr);
+  if (stdout.text) sections.push(`--- stdout ---\n${stdout.text}`);
+  if (stderr.text) sections.push(`--- stderr ---\n${stderr.text}`);
+  if (stdout.condensed || stderr.condensed) {
+    const log = path.join(tmpdir(), `jhipster-mcp-${Date.now()}-${process.pid}.log`);
+    writeFileSync(log, `$ ${r.command}\n(exit ${r.exitCode})\n\n--- stdout ---\n${r.stdout}\n--- stderr ---\n${r.stderr}`);
+    sections.push(`Full output: ${log}`);
+  }
   return sections.join("\n\n");
 }

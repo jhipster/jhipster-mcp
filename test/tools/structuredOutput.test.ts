@@ -29,9 +29,10 @@ describe("structured output (end-to-end via MCP)", () => {
       assert.equal(sc!.dryRun, false);
       assert.deepEqual(sc!.entities, ["Foo", "Baz"]);
       assert.deepEqual(sc!.filesChanged, [
-        { action: "create", path: "src/Foo.java" },
         { action: "force", path: "package.json" },
+        { action: "create", path: "src/Foo.java" },
       ]);
+      assert.deepEqual(sc!.fileCounts, { create: 1, force: 1 });
       assert.deepEqual(sc!.warnings, ["WARNING! using defaults"]);
     } finally {
       delete process.env.FAKE_JHIPSTER_FILELINES;
