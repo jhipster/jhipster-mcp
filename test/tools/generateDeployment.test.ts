@@ -28,7 +28,7 @@ describe("generate_deployment tool", () => {
       assert.match(jdl, /deployment \{/);
       assert.match(jdl, /deploymentType docker-compose/);
       assert.match(jdl, /appsFolders \[store, invoice\]/);
-      assert.match(jdl, /dockerRepositoryName myuser/);
+      assert.match(jdl, /dockerRepositoryName "myuser"/);
 
       // It applies via `jhipster jdl deployment.jdl` (fake echoes argv).
       assert.match(getText(res as never), /"jdl","deployment\.jdl"/);
