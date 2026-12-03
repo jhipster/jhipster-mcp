@@ -51,12 +51,11 @@ describe("project-state resources", () => {
     }
   });
 
-  it("explains when .yo-rc.json is missing", async () => {
+  it("fails with an error when .yo-rc.json is missing", async () => {
     const { dir, cleanup } = await makeProject();
     const { client, close } = await createMcpPair(registerProjectState);
     try {
-      const result = await client.readResource({ uri: uri("yo-rc", dir) });
-      assert.match(firstText(result), /not a JHipster project/i);
+      await assert.rejects(client.readResource({ uri: uri("yo-rc", dir) }), /not a JHipster project/i);
     } finally {
       await close();
       await cleanup();
@@ -103,12 +102,11 @@ describe("project-state resources", () => {
     }
   });
 
-  it("reports nothing to export when not a JHipster project (no spawn)", async () => {
+  it("fails with an error when there is nothing to export (no spawn)", async () => {
     const { dir, cleanup } = await makeProject();
     const { client, close } = await createMcpPair(registerProjectState);
     try {
-      const result = await client.readResource({ uri: uri("jdl", dir) });
-      assert.match(firstText(result), /nothing to export/i);
+      await assert.rejects(client.readResource({ uri: uri("jdl", dir) }), /nothing to export/i);
     } finally {
       await close();
       await cleanup();
