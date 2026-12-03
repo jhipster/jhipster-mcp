@@ -1,6 +1,7 @@
 import { describe, it, after, before } from "node:test";
 import assert from "node:assert/strict";
 import { realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { assertDirectoryExists, formatRunResult, runJhipster } from "../src/jhipster.js";
 import { installFakeJhipster, withEmptyPath, type FakeJhipster } from "./helpers/fakeJhipster.js";
 import { makeTempDir, type TempDir } from "./helpers/tmpdir.js";
@@ -111,5 +112,12 @@ describe("runJhipster", () => {
       fake.restorePath();
       await fake.cleanup();
     }
+  });
+});
+
+describe("runJhipster", () => {
+  it("refuses --help unless asked to allow it, since it generates nothing", async () => {
+    await assert.rejects(runJhipster({ cwd: tmpdir(), args: ["ci-cd", "--help"] }), /--help only prints JHipster's usage/);
+    await assert.rejects(runJhipster({ cwd: tmpdir(), args: ["jdl", "app.jdl", "-h"] }), /leave it out of extraArgs/);
   });
 });

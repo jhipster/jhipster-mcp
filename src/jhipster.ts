@@ -23,6 +23,8 @@ export interface RunOptions {
   onData?: (chunk: string, stream: "stdout" | "stderr") => void;
   /** Run a specific generator version via npx, overriding the global/pinned binary (used by the upgrade preview). */
   generatorVersion?: string;
+  /** Allow --help and -h, which print usage and generate nothing (only run_jhipster, where asking for help makes sense). */
+  allowHelp?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
@@ -40,6 +42,9 @@ export async function assertDirectoryExists(dir: string): Promise<void> {
 }
 
 export async function runJhipster(opts: RunOptions): Promise<RunResult> {
+  if (!opts.allowHelp && opts.args.some((a) => a === "--help" || a === "-h")) {
+    throw new Error("Nothing was generated. --help only prints JHipster's usage, so leave it out of extraArgs.");
+  }
   await assertDirectoryExists(opts.cwd);
 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
