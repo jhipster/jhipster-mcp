@@ -74,6 +74,17 @@ describe("generate_deployment tool", () => {
       assert.match(text, /JHipster uses dockerRepositoryName only for Kubernetes/);
     }));
 
+  it("refuses --help and --version in extraArgs before writing anything", () =>
+    withDeployment(async ({ app, call }) => {
+      await app("store", microservice("store"));
+      for (const flag of ["--help", "-V"]) {
+        const { res, text, yoRc } = await call({ deploymentType: "docker-compose", appsFolders: ["store"], extraArgs: [flag] });
+        assert.equal(res.isError, true, text);
+        assert.match(text, /Nothing was generated/);
+        assert.equal(yoRc, undefined);
+      }
+    }));
+
   it("supports kubernetes options", () =>
     withDeployment(async ({ app, call }) => {
       await app("store", microservice("store"));

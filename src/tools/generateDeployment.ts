@@ -55,6 +55,9 @@ const inputShape = {
     .describe("Additional flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`."),
 };
 
+// Flags that make the generator print and exit without generating.
+const INFO_FLAGS = new Set(["--help", "-h", "--version", "-V"]);
+
 // The deployment keys this tool writes, so a later call that leaves one out also drops it
 const MANAGED_KEYS = new Set([
   "deploymentType",
@@ -129,6 +132,10 @@ export function registerGenerateDeployment(server: McpServer): void {
         throw new Error(`workingDirectory must be an absolute path, got: ${workingDirectory}`);
       }
       assertWithinRoot(workingDirectory);
+      const infoFlag = extraArgs.find((a) => INFO_FLAGS.has(a));
+      if (infoFlag) {
+        throw new Error(`Nothing was generated. ${infoFlag} only prints JHipster's usage or version, so leave it out of extraArgs.`);
+      }
 
       const options: DeploymentConfig["options"] = {};
       const maybe: Record<string, string | number | boolean | undefined> = {
