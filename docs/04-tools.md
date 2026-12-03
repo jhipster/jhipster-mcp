@@ -105,7 +105,7 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | An existing project. |
 | `jdl` | ✅ | JDL to apply. |
-| `jdlFilename` | | Defaults to `changes.jdl`. |
+| `jdlFilename` | | Save the JDL in the project under this name. Omit it to leave no file behind: the project's model is in `.jhipster/`, and `jhipster export-jdl` reproduces it. |
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |

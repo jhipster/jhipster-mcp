@@ -1,4 +1,5 @@
 import { writeFile, readFile, readdir, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mergeProjectModel, splitJdl, type MergeResult } from "./jdl/merge.js";
@@ -27,8 +28,11 @@ const BACKUP_EXCLUDES = new Set(["node_modules", ".git", "target", "build", "dis
 export interface ApplyJdlOptions {
   workingDirectory: string;
   jdl: string;
-  /** Filename used to persist the JDL into the project (ignored on a dry run). */
-  filename: string;
+  /**
+   * Save the JDL in the project under this name (ignored on a dry run). Without it, the JDL goes to a hidden file that
+   * is removed after the run: the project's model is already in .jhipster/, and `jhipster export-jdl` reproduces it.
+   */
+  filename?: string;
   extraArgs?: string[];
   /** When true, generate in an isolated temp copy and discard it — the project is never modified. */
   dryRun?: boolean;
@@ -40,8 +44,9 @@ export interface ApplyJdlOptions {
 }
 
 export interface ApplyJdlResult extends RunResult {
-  /** Where the JDL was (or would be) written in the project. */
-  jdlPath: string;
+  projectDir: string;
+  /** Where the JDL was saved in the project, when it was saved. */
+  jdlPath?: string;
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
   backupPath?: string;
@@ -240,26 +245,28 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       extraArgs,
       onData: opts.onData,
     });
-    return {
-      ...result,
-      jdlPath: path.join(opts.workingDirectory, opts.filename),
-      dryRun: true,
-      mergedEntities,
-    };
+    return { ...result, projectDir: opts.workingDirectory, dryRun: true, mergedEntities };
   }
 
   // Snapshot the pristine project before writing the JDL or running --force,
   // so a bad generation is one restore away. Skipped on dry runs (no writes).
   const backupPath = opts.backup ? await backupProject(opts.workingDirectory) : undefined;
 
-  const jdlPath = path.join(opts.workingDirectory, opts.filename);
-  await writeFile(jdlPath, jdl, "utf8");
-  const result = await runJhipster({
-    cwd: opts.workingDirectory,
-    args: ["jdl", opts.filename, ...BASE_ARGS, ...extraArgs],
-    onData: opts.onData,
-  });
-  return { ...result, jdlPath, dryRun: false, backupPath, mergedEntities };
+  // JHipster only reads JDL files inside the project (it treats other paths as samples to download)
+  const filename = opts.filename ?? `.jhipster-mcp-${randomUUID().slice(0, 8)}.jdl`;
+  const file = path.join(opts.workingDirectory, filename);
+  await writeFile(file, jdl, "utf8");
+  try {
+    const result = await runJhipster({
+      cwd: opts.workingDirectory,
+      args: ["jdl", filename, ...BASE_ARGS, ...extraArgs],
+      onData: opts.onData,
+    });
+    const jdlPath = opts.filename ? file : undefined;
+    return { ...result, projectDir: opts.workingDirectory, jdlPath, dryRun: false, backupPath, mergedEntities };
+  } finally {
+    if (!opts.filename) await rm(file, { force: true });
+  }
 }
 
 /**
@@ -280,7 +287,7 @@ export function formatApplyResult(
     : formatRunResult(result);
 
   const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
-  const projectDir = path.dirname(result.jdlPath);
+  const projectDir = result.projectDir;
   const backup = result.backupPath
     ? `\n\nBackup taken before this run: ${result.backupPath}\n` +
       `To roll back, restore it over the project and remove the backup:\n` +
@@ -288,7 +295,7 @@ export function formatApplyResult(
     : "";
 
   const merged = result.mergedEntities.length
-    ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${result.dryRun ? "" : `The full JDL is in ${result.jdlPath}.`}`.trimEnd()
+    ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${result.jdlPath ? `The full JDL is in ${result.jdlPath}.` : ""}`.trimEnd()
     : "";
 
   return `${note}${body}\n\n${summary}${merged}${backup}`;
