@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { registerCreateAppFromJdl } from "../../src/tools/createAppFromJdl.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
@@ -33,6 +33,44 @@ describe("create_app_from_jdl tool", () => {
       fake.restorePath();
       await fake.cleanup();
       await tmp.cleanup();
+    }
+  });
+
+  it("previews with dryRun without creating the directory", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const target = path.join(tmp.path, "not-yet");
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: target, jdl: "application { config { baseName demo } }", dryRun: true },
+      });
+      assert.equal((res as { isError?: boolean }).isError ?? false, false);
+      await assert.rejects(access(target), /ENOENT/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("refuses a relative workingDirectory", async () => {
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: "relative-app", jdl: "application { config { baseName demo } }" },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /must be an absolute path/);
+      await assert.rejects(access(path.resolve("relative-app")), /ENOENT/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
     }
   });
 

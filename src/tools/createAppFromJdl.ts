@@ -122,8 +122,8 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     },
     async ({ workingDirectory, jdl, jdlFilename, dryRun, blueprints, extraArgs }, extra) => {
       assertWithinRoot(workingDirectory);
-      await mkdir(workingDirectory, { recursive: true });
-      const entries = await readdir(workingDirectory);
+      if (!dryRun) await mkdir(workingDirectory, { recursive: true });
+      const entries = await readdir(workingDirectory).catch(() => [] as string[]);
       const allowList = new Set([".git", ".DS_Store"]);
       const conflicting = entries.filter((e) => !allowList.has(e));
       if (conflicting.length > 0) {
