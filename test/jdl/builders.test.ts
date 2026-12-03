@@ -35,6 +35,22 @@ describe("buildDeploymentJdl", () => {
     assert.match(jdl, /istio true/);
   });
 
+  it("quotes the values JDL requires as strings, and rejects other unsafe values", () => {
+    const jdl = buildDeploymentJdl({
+      deploymentType: "kubernetes",
+      appsFolders: ["store"],
+      options: { dockerRepositoryName: "me", dockerPushCommand: "docker push", ingressDomain: "example.com", kubernetesNamespace: "jhipster" },
+    });
+    assert.match(jdl, /dockerRepositoryName "me"/);
+    assert.match(jdl, /dockerPushCommand "docker push"/);
+    assert.match(jdl, /ingressDomain "example.com"/);
+    assert.match(jdl, /kubernetesNamespace jhipster/);
+    assert.throws(
+      () => buildDeploymentJdl({ deploymentType: "kubernetes", appsFolders: ["store"], options: { kubernetesNamespace: "a }\nentity Evil {" } }),
+      /Invalid value for deployment option "kubernetesNamespace"/,
+    );
+  });
+
   it("rejects an invalid deploymentType, empty appsFolders, and unsafe entries", () => {
     assert.throws(
       () => buildDeploymentJdl({ deploymentType: "swarm" as never, appsFolders: ["a"] }),
@@ -170,6 +186,28 @@ describe("buildEntityJdl", () => {
     assert.match(jdl, /service Order with serviceClass/);
   });
 
+  it("renders true as a unary option and leaves false out", () => {
+    const jdl = buildEntityJdl({ name: "Order", options: { readOnly: true, skipClient: false } });
+    assert.match(jdl, /^readOnly Order$/m);
+    assert.doesNotMatch(jdl, /with true|skipClient/);
+  });
+
+  it("rejects option values and validations that could inject JDL", () => {
+    assert.throws(
+      () => buildEntityJdl({ name: "Order", options: { paginate: "pagination\nentity Evil { x String }" } }),
+      /Invalid value for option "paginate"/,
+    );
+    assert.throws(
+      () => buildEntityJdl({ name: "Order", fields: [{ name: "x", type: "String", validations: ["required }\nentity Evil { y String"] }] }),
+      /Invalid validation/,
+    );
+    const jdl = buildEntityJdl({
+      name: "Order",
+      fields: [{ name: "code", type: "String", validations: ["required", "unique", "minlength(2)", "pattern(/^[A-Z]+$/)"] }],
+    });
+    assert.match(jdl, /code String required unique minlength\(2\) pattern\(\/\^\[A-Z\]\+\$\/\)/);
+  });
+
   it("rejects entity names that do not start uppercase", () => {
     assert.throws(() => buildEntityJdl({ name: "customer" }), /Invalid entity name/);
   });
@@ -274,6 +312,14 @@ describe("buildApplicationJdl", () => {
 });
 
 describe("buildOptionJdl", () => {
+  it("renders a boolean option without 'with true'", () => {
+    assert.equal(buildOptionJdl({ option: "readOnly", value: true, entities: ["Order"] }), "readOnly Order");
+  });
+
+  it("rejects a value that could inject JDL", () => {
+    assert.throws(() => buildOptionJdl({ option: "paginate", value: "pagination * except Evil" }), /Invalid value for option/);
+  });
+
   it("renders 'paginate * with pagination'", () => {
     assert.equal(
       buildOptionJdl({ option: "paginate", value: "pagination" }),

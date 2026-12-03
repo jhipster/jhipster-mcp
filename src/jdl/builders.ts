@@ -34,6 +34,36 @@ function assertFieldName(name: string): void {
   }
 }
 
+// Field validations JDL accepts: a keyword, a keyword with a number, or a regex pattern
+const VALIDATION = /^(?:required|unique|(?:min|max|minlength|maxlength|minbytes|maxbytes)\(\d+\)|pattern\(\/(?:\\.|[^\\/\n])+\/\))$/;
+// An option value JDL reads as a name (dto with mapstruct, paginate with pagination, angularSuffix with mySuffix)
+const OPTION_VALUE = /^[A-Za-z0-9_-]+$/;
+
+function assertValidation(validation: string): void {
+  if (!VALIDATION.test(validation)) {
+    throw new Error(
+      `Invalid validation "${validation}": use required, unique, min(n), max(n), minlength(n), maxlength(n), minbytes(n), maxbytes(n) or pattern(/regex/)`,
+    );
+  }
+}
+
+function assertOptionKey(key: string): void {
+  if (!OPTION_KEY.test(key)) {
+    throw new Error(`Invalid option key "${key}"`);
+  }
+}
+
+/** The JDL for an option applied to some entities. true is a unary option (readOnly Customer); false leaves it out. */
+function optionJdl(key: string, target: string, value: string | number | boolean | undefined, except = ""): string | undefined {
+  assertOptionKey(key);
+  if (value === false) return undefined;
+  if (value === undefined || value === true) return `${key} ${target}${except}`;
+  if (!OPTION_VALUE.test(String(value))) {
+    throw new Error(`Invalid value for option "${key}": "${value}" must contain only [A-Za-z0-9_-]`);
+  }
+  return `${key} ${target} with ${value}${except}`;
+}
+
 function assertTypeName(name: string): void {
   if (!TYPE_NAME.test(name)) {
     throw new Error(`Invalid type "${name}": must match /^[A-Za-z][A-Za-z0-9]*$/`);
@@ -46,13 +76,15 @@ export function buildEntityJdl(entity: EntityDef): string {
   for (const f of entity.fields ?? []) {
     assertFieldName(f.name);
     assertTypeName(f.type);
+    (f.validations ?? []).forEach(assertValidation);
     const validations = (f.validations ?? []).join(" ");
     lines.push(`  ${f.name} ${f.type}${validations ? ` ${validations}` : ""}`);
   }
   lines.push("}");
   if (entity.options) {
     for (const [key, value] of Object.entries(entity.options)) {
-      lines.push(`${key} ${entity.name} with ${String(value)}`);
+      const line = optionJdl(key, entity.name, value);
+      if (line) lines.push(line);
     }
   }
   return lines.join("\n");
@@ -130,9 +162,7 @@ export interface OptionEntry {
 const OPTION_KEY = /^[a-zA-Z][a-zA-Z0-9]*$/;
 
 export function buildOptionJdl(opt: OptionEntry): string {
-  if (!OPTION_KEY.test(opt.option)) {
-    throw new Error(`Invalid option key "${opt.option}"`);
-  }
+  assertOptionKey(opt.option);
   const target =
     !opt.entities || opt.entities.length === 0 || opt.entities.includes("*")
       ? "*"
@@ -147,10 +177,7 @@ export function buildOptionJdl(opt: OptionEntry): string {
           return e;
         }).join(", ")}`
       : "";
-  if (opt.value === undefined) {
-    return `${opt.option} ${target}${except}`;
-  }
-  return `${opt.option} ${target} with ${String(opt.value)}${except}`;
+  return optionJdl(opt.option, target, opt.value, except) ?? "";
 }
 
 /**
@@ -276,10 +303,21 @@ export interface DeploymentConfig {
 
 const DEPLOYMENT_TYPES = new Set(["docker-compose", "kubernetes"]);
 const APP_FOLDER = /^[A-Za-z0-9._-]+$/; // folder name / simple relative segment
-const SAFE_VALUE = /^[A-Za-z0-9_./@-]+$/; // unquoted JDL token; else JSON-quoted
+const SAFE_VALUE = /^[A-Za-z0-9_./@-]+$/;
+// Deployment keys whose values JDL requires as string literals; the rest are names, booleans or numbers
+const STRING_KEYS = new Set([
+  "directoryPath",
+  "dockerRepositoryName",
+  "dockerPushCommand",
+  "kubernetesStorageClassName",
+  "ingressDomain",
+]);
 
-function renderDeploymentValue(value: string | number | boolean): string {
-  if (typeof value === "string" && !SAFE_VALUE.test(value)) return JSON.stringify(value);
+function renderDeploymentValue(key: string, value: string | number | boolean): string {
+  if (STRING_KEYS.has(key)) return JSON.stringify(String(value));
+  if (typeof value === "string" && !SAFE_VALUE.test(value)) {
+    throw new Error(`Invalid value for deployment option "${key}": "${value}"`);
+  }
   return String(value);
 }
 
@@ -314,7 +352,7 @@ export function buildDeploymentJdl(cfg: DeploymentConfig): string {
       }
       lines.push(`  ${key} [${value.join(", ")}]`);
     } else {
-      lines.push(`  ${key} ${renderDeploymentValue(value)}`);
+      lines.push(`  ${key} ${renderDeploymentValue(key, value)}`);
     }
   }
   lines.push("}");
