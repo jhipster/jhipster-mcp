@@ -81,6 +81,29 @@ describe("create_app_from_jdl tool", () => {
     }
   });
 
+  it("starts with the outcome and warnings, and notes when a warning's advice doesn't work", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_FILELINES = "   create src/A.java|   create src/B.java";
+    process.env.FAKE_JHIPSTER_STDERR = "WARNING! The paginate option is deprecated, please use pagination instead.\n";
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const res = await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: tmp.path, jdl: "application { config { baseName demo } }" },
+      });
+      const text = getText(res as never);
+      assert.match(text, /^Succeeded \(exit 0\)\. 2 file changes: 2 create\. 1 warning:\n- WARNING! The paginate option is deprecated, please use pagination instead\. \(Keep paginate/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_FILELINES;
+      delete process.env.FAKE_JHIPSTER_STDERR;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
   it("refuses to scaffold into a non-empty directory", async () => {
     const tmp = await makeTempDir();
     await writeFile(path.join(tmp.path, "existing.txt"), "hi");

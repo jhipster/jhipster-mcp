@@ -2,7 +2,7 @@ import { writeFile, readFile, mkdtemp, rm, cp, access, constants } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
-import { parseFileChanges, summarizeChanges } from "./result.js";
+import { parseFileChanges, parseWarnings, summarizeChanges } from "./result.js";
 import { buildBlueprintsArgs } from "./jdl/builders.js";
 import { assertWithinRoot } from "./config.js";
 import type { OnData } from "./progress.js";
@@ -233,6 +233,11 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   return { ...result, jdlPath, dryRun: false, backupPath };
 }
 
+// Warnings that send agents the wrong way, with what to do instead
+const WARNING_NOTES: Array<[RegExp, string]> = [
+  [/paginate option is deprecated/, " (Keep paginate: the JDL parser in this JHipster version doesn't accept pagination yet.)"],
+];
+
 // Keys people (and agents) copy from .yo-rc.json that JDL derives from other options instead
 const DERIVED_KEYS: Record<string, string> = {
   packageFolder: "JHipster derives it from packageName (e.g. packageName org.jhipster.health).",
@@ -275,5 +280,8 @@ export function formatApplyResult(
       `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
     : "";
 
-  return `${note}${body}\n\n${summary}${unknownKeyHint(jdl, result)}${backup}`;
+  const warnings = parseWarnings(`${result.stdout}\n${result.stderr}`);
+  const status = `${result.exitCode === 0 ? "Succeeded" : "Failed"} (exit ${result.exitCode}). ${summary}${warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? "" : "s"}:\n${warnings.map((w) => `- ${w}${WARNING_NOTES.find(([re]) => re.test(w))?.[1] ?? ""}`).join("\n")}` : ""}`;
+
+  return `${status}\n\n${note}${body}${unknownKeyHint(jdl, result)}${backup}`;
 }
