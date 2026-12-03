@@ -58,6 +58,12 @@ export interface ApplyJdlResult extends RunResult {
 export async function backupProject(projectDir: string): Promise<string> {
   const base = path.basename(projectDir) || "project";
   const dest = await mkdtemp(path.join(tmpdir(), `jhipster-mcp-backup-${base}-`));
+  await copyProjectSource(projectDir, dest);
+  return dest;
+}
+
+/** Copy a project without its large, regenerable folders ([[BACKUP_EXCLUDES]]). */
+async function copyProjectSource(projectDir: string, dest: string): Promise<void> {
   await cp(projectDir, dest, {
     recursive: true,
     filter: (src) => {
@@ -67,7 +73,6 @@ export async function backupProject(projectDir: string): Promise<string> {
       return !BACKUP_EXCLUDES.has(top);
     },
   });
-  return dest;
 }
 
 /** Best-effort copy of the project's generator context (`.yo-rc.json`, `.jhipster/`) into `dest`. */
@@ -101,7 +106,8 @@ export async function runJdlIsolated(opts: {
     if (opts.contextDir) {
       try {
         await access(opts.contextDir, constants.F_OK);
-        await copyProjectContext(opts.contextDir, tempDir);
+        // Generating entities edits the app's own files (CacheConfiguration, routes, i18n), so they must be there too
+        await copyProjectSource(opts.contextDir, tempDir);
       } catch {
         /* contextDir missing (e.g. brand-new app) — nothing to copy */
       }
@@ -208,7 +214,7 @@ export async function regenerateProjectIsolated(opts: {
  * has fails ("X is not declared") or is silently dropped. Merge the project's model in first, unless the JDL defines
  * an application (then it describes the whole app itself) or the project has no entities yet.
  */
-async function withProjectModel(projectDir: string, jdl: string): Promise<MergeResult> {
+export async function withProjectModel(projectDir: string, jdl: string): Promise<MergeResult> {
   if (splitJdl(jdl).some((s) => s.kind === "application")) return { jdl, merged: [] };
   const entities = await readdir(path.join(projectDir, ".jhipster")).catch(() => [] as string[]);
   if (!entities.some((f) => f.endsWith(".json"))) return { jdl, merged: [] };

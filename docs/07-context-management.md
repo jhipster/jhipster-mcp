@@ -39,7 +39,7 @@ This is the most important thing to understand about previews.
 Instead, when you ask for a preview (`dryRun: true`, or any `validate_jdl` call), the server:
 
 1. creates a throwaway temp directory,
-2. copies your project's `.yo-rc.json` and `.jhipster/` into it (so the preview reflects your real config + existing entities),
+2. copies your project into it, without `node_modules`, `.git` and build output (so the preview reflects your real config, entities and app files),
 3. runs `jhipster jdl preview.jdl --force --skip-git --skip-install` **there**,
 4. parses what was produced, then deletes the temp dir.
 

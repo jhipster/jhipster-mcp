@@ -47,6 +47,10 @@ if (process.env.FAKE_JHIPSTER_PROMPT) {
 if (args[0] === "export-jdl" && args[1]) {
   fs.writeFileSync(path.resolve(process.cwd(), args[1]), process.env.FAKE_JHIPSTER_EXPORT_JDL || "application {}\\n");
 }
+// FAKE_JHIPSTER_ECHO_JDL: print the JDL file "jhipster jdl <file>" was given.
+if (args[0] === "jdl" && process.env.FAKE_JHIPSTER_ECHO_JDL) {
+  process.stdout.write("[fake-jhipster] jdl=" + JSON.stringify(fs.readFileSync(path.resolve(process.cwd(), args[1]), "utf8")) + "\\n");
+}
 // FAKE_JHIPSTER_WRITE = JSON array of [relpath, content]; written into cwd (simulates generation).
 if (process.env.FAKE_JHIPSTER_WRITE) {
   for (const [rel, content] of JSON.parse(process.env.FAKE_JHIPSTER_WRITE)) {

@@ -40,7 +40,7 @@ Checks JDL for errors **without modifying any project**. Runs a fast local struc
 | Arg | Required | Notes |
 |-----|:---:|-------|
 | `jdl` | ✅ | The JDL source to validate. |
-| `workingDirectory` | | An existing project to validate *against* (its config/entities are copied into the temp dir, so entity-only JDL that references existing entities resolves). Omit for full JDL with its own `application { … }` block. |
+| `workingDirectory` | | An existing project to validate *against*. The project is copied into the temp dir and its entities are merged into the JDL, so JDL that references existing entities resolves. Without it, JDL that has no `application { … }` block is checked inside a throwaway application. |
 
 ### `info`
 
