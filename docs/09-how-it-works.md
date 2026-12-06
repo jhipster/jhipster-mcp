@@ -7,12 +7,14 @@ You don't need this page to *use* the server — it's for the curious, and for a
 ## The shape of it
 
 - **Transport:** stdio. Your host launches the server as a child process and speaks MCP over stdin/stdout.
-- **Entry point:** `src/index.ts` registers every tool, resource, and prompt, then connects the stdio transport.
+- **Entry point:** `src/index.ts` connects the stdio transport to the server built by `createServer()` in `src/server.ts`, which registers every tool, resource, and prompt and sets the server instructions (`src/instructions.ts`).
 - **It spawns your `jhipster`.** The server is a thin adapter; the real work is done by the global `generator-jhipster` on your `PATH`.
 
 ```
 src/
-  index.ts            registers tools + resources + prompts, connects stdio
+  index.ts            connects stdio
+  server.ts           createServer(): registers tools + resources + prompts, sets instructions
+  instructions.ts     server instructions for the agent's system prompt
   config.ts           env-driven sandbox root, default flags, pinned generator version
   jhipster.ts         spawn wrapper around the `jhipster` CLI + result formatting
   apply.ts            applyJdl() — shared persist-vs-dry-run; runJdlIsolated(); exportJdlIsolated()
@@ -42,7 +44,7 @@ JDL-applying tools build their JDL string, then call `applyJdl()`, which branche
 - **Persist (normal):** write the `.jdl` file into the `workingDirectory` and run `jhipster jdl <file> --force --skip-git`.
 - **Dry run / validate:** call `runJdlIsolated()` — make a temp dir, copy the project's `.yo-rc.json` + `.jhipster/` in for context, write `preview.jdl`, run `jhipster jdl preview.jdl --force --skip-git --skip-install` **there**, parse the output, and delete the temp dir.
 
-Because JHipster 9's own `--dry-run` still writes files, **isolation is the only honest "no-write" preview** — see [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag). A third helper, `exportJdlIsolated()`, backs the `jhipster://project/jdl` resource the same way: it runs `export-jdl` in a temp copy so reading your model never mutates it.
+Because JHipster's own `--dry-run` wrote files in 9.0 and, in 9.4.0, fails for JDL with a `deployment` block, **isolation is the dependable "no-write" preview** — see [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag). A third helper, `exportJdlIsolated()`, backs the `jhipster://project/jdl` resource the same way: it runs `export-jdl` in a temp copy so reading your model never mutates it.
 
 ## Parsing into structured output (`result.ts`)
 

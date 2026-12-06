@@ -15,12 +15,14 @@ const inputShape = {
   jdlFilename: z
     .string()
     .default("changes.jdl")
-    .describe("Filename used to persist the JDL inside the project."),
+    .describe(
+      "File the JDL is saved to, relative to workingDirectory. Subfolders are allowed (e.g. jdl/changes.jdl); it must stay inside workingDirectory and end in .jdl or .jh.",
+    ),
   dryRun: z
     .boolean()
     .default(false)
     .describe(
-      "Preview only: run `jhipster jdl --dry-run` so the project is not modified.",
+      "Preview only: generate from the project's config and entities in a throwaway directory and report the files it would generate. The project isn't modified.",
     ),
   backup: z
     .boolean()

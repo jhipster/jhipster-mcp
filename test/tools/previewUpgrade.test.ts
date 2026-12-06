@@ -25,6 +25,9 @@ async function write(dir: string, rel: string, content: string): Promise<void> {
 
 afterEach(() => {
   delete process.env.FAKE_JHIPSTER_WRITE;
+  delete process.env.FAKE_JHIPSTER_JDL_EXIT;
+  delete process.env.FAKE_JHIPSTER_EXPORT_EXIT;
+  delete process.env.FAKE_JHIPSTER_STDERR;
 });
 
 describe("preview_upgrade tool", () => {
@@ -84,6 +87,58 @@ describe("preview_upgrade tool", () => {
       // .yo-rc.json and the staged .jdl are ignored, .jhipster excluded.
       assert.ok(!sc.added.includes(".yo-rc.json"));
       assert.ok(!sc.modified.some((f) => f.endsWith(".jdl")));
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("reports an error instead of a diff when regenerating fails", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    await write(tmp.path, ".yo-rc.json", JSON.stringify({ "generator-jhipster": {} }));
+    await write(tmp.path, "src/App.java", "v1");
+    process.env.FAKE_JHIPSTER_JDL_EXIT = "1";
+    process.env.FAKE_JHIPSTER_STDERR = "ERROR! The JDL object, the application's name, and its type are mandatory.";
+    const { client, close } = await createMcpPair(registerPreviewUpgrade);
+    try {
+      const res = (await client.callTool({
+        name: "preview_upgrade",
+        arguments: { workingDirectory: tmp.path },
+      })) as { isError?: boolean; structuredContent?: PreviewOutput; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError, true);
+      assert.equal(res.structuredContent, undefined);
+      assert.match(getText(res), /jhipster jdl exit 1/);
+      assert.match(getText(res), /ERROR! The JDL object/);
+      assert.match(getText(res), /\$ jhipster jdl upgrade-preview\.jdl/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("reports an error instead of a diff when export-jdl fails after writing a partial file", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    await write(tmp.path, ".yo-rc.json", JSON.stringify({ "generator-jhipster": {} }));
+    await write(tmp.path, "src/App.java", "v1");
+    process.env.FAKE_JHIPSTER_EXPORT_EXIT = "1";
+    process.env.FAKE_JHIPSTER_STDERR = "ERROR! Unknown entity type";
+    const { client, close } = await createMcpPair(registerPreviewUpgrade);
+    try {
+      const res = (await client.callTool({
+        name: "preview_upgrade",
+        arguments: { workingDirectory: tmp.path },
+      })) as { isError?: boolean; structuredContent?: PreviewOutput; content: Array<{ type: string; text?: string }> };
+      const text = getText(res);
+      assert.equal(res.isError, true);
+      assert.equal(res.structuredContent, undefined);
+      assert.match(text, /export-jdl exit 1/);
+      assert.match(text, /Unknown entity type/);
     } finally {
       await close();
       fake.restorePath();

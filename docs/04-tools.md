@@ -78,7 +78,7 @@ The git-free upgrade preview. Regenerates the project's own model in an isolated
 | `workingDirectory` | ✅ | An existing JHipster project. |
 | `targetVersion` | | Generator version to regenerate with (e.g. `8.7.4`), run via `npx`. Omit to use the generator on PATH (or `JHIPSTER_MCP_GENERATOR_VERSION`). |
 
-Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` (file-level paths + counts). **`modified` mixes the generator's changes with your own customizations** — review each. Apply anything you want through your own git. See [Advanced → Upgrading](08-advanced-and-customization.md#upgrading-your-jhipster-version).
+Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` (file-level paths + counts). **`modified` mixes the generator's changes with your own customizations** — review each. If `export-jdl` or the regeneration exits non-zero, the tool returns an error with the command and JHipster's output instead of a diff, since a partial regeneration would report most files as removed. Apply anything you want through your own git. See [Advanced → Upgrading](08-advanced-and-customization.md#upgrading-your-jhipster-version).
 
 ### `create_app_from_jdl`
 
@@ -88,12 +88,12 @@ Scaffolds a **new** application: writes the JDL into the target directory and ru
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | Empty or non-existent dir; created if missing. |
 | `jdl` | ✅ | Full JDL with at least one `application { config { … } }` block. |
-| `jdlFilename` | | Defaults to `app.jdl`. |
+| `jdlFilename` | | Defaults to `app.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/app.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
 | `dryRun` | | Preview without writing. |
 | `blueprints` | | Generator blueprints, e.g. `["kotlin"]` → `--blueprints kotlin`. Must be installed where jhipster runs. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
 | `extraArgs` | | Extra flags forwarded to `jhipster jdl` (e.g. `["--skip-install"]`). |
 
-> **Asks before defaulting:** if your JDL's single `application` block omits the database, authentication, or client framework, and your host supports MCP elicitation, the tool will ask you to choose (rather than silently defaulting) before it generates. Decline to accept JHipster's defaults, or cancel to abort. Skipped on a dry run and when the JDL already sets them. See [page 7](07-context-management.md#7-elicitation-asking-instead-of-guessing).
+> **Asks before defaulting:** if your JDL's single `application` block omits the authentication type or client framework (the client framework isn't asked for a microservice or a `skipClient true` app, where JHipster's default is `no`), and your host supports MCP elicitation, the tool will ask you to choose (rather than silently defaulting) before it generates. Decline to accept JHipster's defaults, or cancel to abort; the cancel message lists the config lines to add so the question isn't asked again. It never asks about the database: JHipster defaults to SQL with PostgreSQL, and a JDL that sets a NoSQL `prodDatabaseType` (`mongodb`, `cassandra`, `couchbase`, `neo4j`) without `databaseType` gets the matching `databaseType` line added, since JHipster would otherwise fall back to `sql` and fail. Skipped on a dry run and when the JDL already sets them. See [page 7](07-context-management.md#7-elicitation-asking-instead-of-guessing).
 
 ### `import_jdl`
 
@@ -103,7 +103,7 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | An existing project. |
 | `jdl` | ✅ | JDL to apply. |
-| `jdlFilename` | | Defaults to `changes.jdl`. |
+| `jdlFilename` | | Defaults to `changes.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/changes.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
@@ -165,9 +165,9 @@ Builds a declarative JDL `deployment { … }` block and applies it with `jhipste
 | `workingDirectory` | ✅ | Deployment directory (created if missing); JHipster resolves `appsFolders` relative to it. |
 | `deploymentType` | ✅ | `docker-compose` or `kubernetes`. |
 | `appsFolders` | ✅ | App folder names to include, e.g. `["store", "invoice"]`. |
-| `dockerRepositoryName` | | Docker registry/repository prefix for images. |
+| `dockerRepositoryName` | | Kubernetes only: registry/repository prefix for the images the manifests pull. Docker Compose ignores it. |
 | `monitoring` | | `no` / `prometheus`. |
-| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. |
+| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Set it to match the apps: when it's left out, JHipster 9.4 defaults to consul even if the apps use eureka. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
 | `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
 
@@ -191,7 +191,7 @@ See [Advanced usage](08-advanced-and-customization.md#the-run_jhipster-escape-ha
 
 Pass **`dryRun: true`** to any of the five applying tools to get a true no-write preview. The server generates the change in a **throwaway temp copy** of your project (copying in `.yo-rc.json` and `.jhipster/` for faithful context), reports what *would* be produced, and discards it. Your project is never modified.
 
-> ⚠️ This is **not** JHipster's `--dry-run`. In JHipster 9, `--dry-run` only *prints conflicts* — it still writes files. So this server isolates instead of relying on that flag. See [page 7](07-context-management.md#dry-run-is-isolation-not-a-flag).
+> ⚠️ This is **not** JHipster's `--dry-run`. JHipster 9.0's `--dry-run` still wrote files, and 9.4.0's fails for JDL with a `deployment` block, leaving an empty deployment folder behind. So this server isolates instead of relying on that flag. See [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag).
 
 ## Safe-apply: backup & rollback
 

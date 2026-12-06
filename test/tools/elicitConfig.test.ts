@@ -65,12 +65,12 @@ const PARTIAL_JDL = `application {
 entity Product { name String }`;
 
 describe("create_app_from_jdl elicitation", () => {
-  it("asks for missing database/auth/client and injects the answers into the JDL", async () => {
+  it("asks for missing auth/client and injects the answers into the JDL", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     const pair = await makeElicitPair({
       action: "accept",
-      content: { database: "postgresql", authentication: "jwt", clientFramework: "angular" },
+      content: { authentication: "jwt", clientFramework: "angular" },
     });
     try {
       await pair.client.callTool({
@@ -81,13 +81,11 @@ describe("create_app_from_jdl elicitation", () => {
       assert.equal(pair.calls(), 1, "expected exactly one elicitation request");
       assert.deepEqual(
         Object.keys(pair.lastProperties() ?? {}).sort(),
-        ["authentication", "clientFramework", "database"],
+        ["authentication", "clientFramework"],
       );
 
       // The applied JDL (persisted as app.jdl) carries the injected config lines.
       const applied = await readFile(path.join(tmp.path, "app.jdl"), "utf8");
-      assert.match(applied, /databaseType sql/);
-      assert.match(applied, /prodDatabaseType postgresql/);
       assert.match(applied, /authenticationType jwt/);
       assert.match(applied, /clientFramework angular/);
     } finally {
@@ -126,8 +124,12 @@ describe("create_app_from_jdl elicitation", () => {
       const res = (await pair.client.callTool({
         name: "create_app_from_jdl",
         arguments: { workingDirectory: path.join(tmp.path, "new-app"), jdl: PARTIAL_JDL },
-      })) as { isError?: boolean };
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
       assert.equal(res.isError, true);
+      const text = res.content.map((c) => c.text ?? "").join("\n");
+      assert.match(text, /^  authenticationType jwt$/m);
+      assert.match(text, /^  clientFramework angular$/m);
+      assert.match(text, /clientFramework also accepts react, vue or no/);
       const remaining = await readdir(tmp.path);
       assert.equal(remaining.length, 0, "cancel must not create the folder, write the JDL or generate anything");
     } finally {
@@ -163,7 +165,7 @@ describe("create_app_from_jdl elicitation", () => {
     const fake = await installFakeJhipster();
     const complete = PARTIAL_JDL.replace(
       "packageName com.acme.shop",
-      "packageName com.acme.shop\n    databaseType sql\n    authenticationType jwt\n    clientFramework angular",
+      "packageName com.acme.shop\n    authenticationType jwt\n    clientFramework angular",
     );
     const pair = await makeElicitPair({ action: "decline" });
     try {
@@ -179,9 +181,98 @@ describe("create_app_from_jdl elicitation", () => {
       await tmp.cleanup();
     }
   });
+  it("lists only the missing key when someone cancels", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const pair = await makeElicitPair({ action: "cancel" });
+    try {
+      const res = (await pair.client.callTool({
+        name: "create_app_from_jdl",
+        arguments: {
+          workingDirectory: tmp.path,
+          jdl: PARTIAL_JDL.replace("packageName com.acme.shop", "packageName com.acme.shop\n    clientFramework react"),
+        },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError, true);
+      const text = res.content.map((c) => c.text ?? "").join("\n");
+      assert.match(text, /^  authenticationType jwt$/m);
+      assert.doesNotMatch(text, /clientFramework/);
+    } finally {
+      await pair.close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("doesn't ask about the database when the JDL sets only prodDatabaseType", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const jdl = PARTIAL_JDL.replace(
+      "packageName com.acme.shop",
+      "packageName com.acme.shop\n    prodDatabaseType postgresql\n    authenticationType jwt\n    clientFramework angular",
+    );
+    const pair = await makeElicitPair({ action: "cancel" });
+    try {
+      const res = (await pair.client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: tmp.path, jdl },
+      })) as { isError?: boolean };
+      assert.equal(pair.calls(), 0);
+      assert.notEqual(res.isError, true);
+      assert.equal(await readFile(path.join(tmp.path, "app.jdl"), "utf8"), jdl);
+    } finally {
+      await pair.close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("doesn't ask about the client for a microservice", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const jdl = PARTIAL_JDL.replace("applicationType monolith", "applicationType microservice").replace(
+      "packageName com.acme.shop",
+      "packageName com.acme.shop\n    authenticationType jwt",
+    );
+    const pair = await makeElicitPair({ action: "cancel" });
+    try {
+      await pair.client.callTool({ name: "create_app_from_jdl", arguments: { workingDirectory: tmp.path, jdl } });
+      assert.equal(pair.calls(), 0, "a microservice defaults to clientFramework no");
+    } finally {
+      await pair.close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
 });
 
 describe("create_app_from_jdl without elicitation capability", () => {
+  it("adds databaseType for a NoSQL prodDatabaseType, which JHipster would otherwise default to sql", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const server = new McpServer({ name: "t", version: "0" });
+    registerCreateAppFromJdl(server);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    const client = new Client({ name: "tc", version: "0" });
+    await client.connect(ct);
+    const jdl = PARTIAL_JDL.replace("packageName com.acme.shop", "packageName com.acme.shop\n    prodDatabaseType mongodb");
+    try {
+      await client.callTool({ name: "create_app_from_jdl", arguments: { workingDirectory: tmp.path, jdl } });
+      const applied = await readFile(path.join(tmp.path, "app.jdl"), "utf8");
+      assert.match(applied, /databaseType mongodb\n[\s\S]*prodDatabaseType mongodb/);
+    } finally {
+      await client.close();
+      await server.close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
   it("proceeds with defaults (no elicitation) when the client lacks the capability", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
