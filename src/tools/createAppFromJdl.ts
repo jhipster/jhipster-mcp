@@ -1,8 +1,9 @@
 import { mkdir, readdir } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
-import { applyJdl, formatApplyResult } from "../apply.js";
+import { applyJdl, formatApplyResult, resolveJdlFilename } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import {
@@ -82,7 +83,9 @@ const inputShape = {
   jdlFilename: z
     .string()
     .default("app.jdl")
-    .describe("Filename used to persist the JDL inside the target directory."),
+    .describe(
+      "File the JDL is saved to, relative to workingDirectory. Subfolders are allowed (e.g. jdl/app.jdl); it must stay inside workingDirectory and end in .jdl or .jh.",
+    ),
   dryRun: z
     .boolean()
     .default(false)
@@ -121,6 +124,7 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     },
     async ({ workingDirectory, jdl, jdlFilename, dryRun, blueprints, extraArgs }, extra) => {
       assertWithinRoot(workingDirectory);
+      const jdlPath = resolveJdlFilename(workingDirectory, jdlFilename);
       await mkdir(workingDirectory, { recursive: true });
       const entries = await readdir(workingDirectory);
       const allowList = new Set([".git", ".DS_Store"]);
@@ -152,6 +156,9 @@ export function registerCreateAppFromJdl(server: McpServer): void {
         }
         finalJdl = elicited.jdl;
       }
+
+      // A nested jdlFilename (e.g. jdl/app.jdl) needs its folder, which the empty-directory check can't allow beforehand.
+      if (!dryRun) await mkdir(path.dirname(path.join(workingDirectory, jdlPath)), { recursive: true });
 
       const result = await applyJdl({
         workingDirectory,

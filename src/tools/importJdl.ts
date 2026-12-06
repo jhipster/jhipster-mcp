@@ -15,7 +15,9 @@ const inputShape = {
   jdlFilename: z
     .string()
     .default("changes.jdl")
-    .describe("Filename used to persist the JDL inside the project."),
+    .describe(
+      "File the JDL is saved to, relative to workingDirectory. Subfolders are allowed (e.g. jdl/changes.jdl); it must stay inside workingDirectory and end in .jdl or .jh.",
+    ),
   dryRun: z
     .boolean()
     .default(false)

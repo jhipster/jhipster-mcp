@@ -78,7 +78,7 @@ The git-free upgrade preview. Regenerates the project's own model in an isolated
 | `workingDirectory` | ✅ | An existing JHipster project. |
 | `targetVersion` | | Generator version to regenerate with (e.g. `8.7.4`), run via `npx`. Omit to use the generator on PATH (or `JHIPSTER_MCP_GENERATOR_VERSION`). |
 
-Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` (file-level paths + counts). **`modified` mixes the generator's changes with your own customizations** — review each. Apply anything you want through your own git. See [Advanced → Upgrading](08-advanced-and-customization.md#upgrading-your-jhipster-version).
+Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` (file-level paths + counts). **`modified` mixes the generator's changes with your own customizations** — review each. If `export-jdl` or the regeneration exits non-zero, the tool returns an error with the command and JHipster's output instead of a diff, since a partial regeneration would report most files as removed. Apply anything you want through your own git. See [Advanced → Upgrading](08-advanced-and-customization.md#upgrading-your-jhipster-version).
 
 ### `create_app_from_jdl`
 
@@ -88,7 +88,7 @@ Scaffolds a **new** application: writes the JDL into the target directory and ru
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | Empty or non-existent dir; created if missing. |
 | `jdl` | ✅ | Full JDL with at least one `application { config { … } }` block. |
-| `jdlFilename` | | Defaults to `app.jdl`. |
+| `jdlFilename` | | Defaults to `app.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/app.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
 | `dryRun` | | Preview without writing. |
 | `blueprints` | | Generator blueprints, e.g. `["kotlin"]` → `--blueprints kotlin`. Must be installed where jhipster runs. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
 | `extraArgs` | | Extra flags forwarded to `jhipster jdl` (e.g. `["--skip-install"]`). |
@@ -103,7 +103,7 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | An existing project. |
 | `jdl` | ✅ | JDL to apply. |
-| `jdlFilename` | | Defaults to `changes.jdl`. |
+| `jdlFilename` | | Defaults to `changes.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/changes.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
