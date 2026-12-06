@@ -90,7 +90,7 @@ EOF
 **The GitHub Release tag is the single source of truth for the version.** Everything derives from it:
 
 - The release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) reads the tag (e.g. `v0.0.3`), strips the `v`, and sets `package.json` to that version before building and publishing.
-- The MCP server reports `pkg.version` at runtime ([src/index.ts](src/index.ts) imports `package.json`, inlined at build) — so the published npm version, the tag, and the runtime version are always identical.
+- The MCP server reports `pkg.version` at runtime ([src/server.ts](src/server.ts) imports `package.json`, inlined at build) — so the published npm version, the tag, and the runtime version are always identical.
 
 To cut a release:
 

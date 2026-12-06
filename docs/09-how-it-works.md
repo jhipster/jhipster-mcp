@@ -7,12 +7,14 @@ You don't need this page to *use* the server — it's for the curious, and for a
 ## The shape of it
 
 - **Transport:** stdio. Your host launches the server as a child process and speaks MCP over stdin/stdout.
-- **Entry point:** `src/index.ts` registers every tool, resource, and prompt, then connects the stdio transport.
+- **Entry point:** `src/index.ts` connects the stdio transport to the server built by `createServer()` in `src/server.ts`, which registers every tool, resource, and prompt and sets the server instructions (`src/instructions.ts`).
 - **It spawns your `jhipster`.** The server is a thin adapter; the real work is done by the global `generator-jhipster` on your `PATH`.
 
 ```
 src/
-  index.ts            registers tools + resources + prompts, connects stdio
+  index.ts            connects stdio
+  server.ts           createServer(): registers tools + resources + prompts, sets instructions
+  instructions.ts     server instructions for the agent's system prompt
   config.ts           env-driven sandbox root, default flags, pinned generator version
   jhipster.ts         spawn wrapper around the `jhipster` CLI + result formatting
   apply.ts            applyJdl() — shared persist-vs-dry-run; runJdlIsolated(); exportJdlIsolated()
