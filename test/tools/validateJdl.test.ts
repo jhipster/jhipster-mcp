@@ -111,6 +111,42 @@ describe("validate_jdl tool", () => {
       await close();
     }
   });
+  it("explains an invalid token that's a key in the JDL's config", async () => {
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXIT = "1";
+    process.env.FAKE_JHIPSTER_STDERR = "ERROR! Found an invalid token 'packageFolder', at line: 1 and column: 40.\n";
+    const { client, close } = await createMcpPair(registerValidateJdl);
+    try {
+      const res = await client.callTool({
+        name: "validate_jdl",
+        arguments: { jdl: "application { config { baseName demo packageFolder org/x } }" },
+      });
+      assert.match(getText(res as never), /"packageFolder" isn't a JDL application config option\. JHipster derives it from packageName/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_EXIT;
+      delete process.env.FAKE_JHIPSTER_STDERR;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  });
+
+  it("warns about a config value instead of refusing it when the JDL declares a blueprint", async () => {
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerValidateJdl);
+    try {
+      const res = (await client.callTool({
+        name: "validate_jdl",
+        arguments: { jdl: "application { config { baseName a blueprints [generator-jhipster-svelte] clientFramework svelte } }" },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError ?? false, false);
+      assert.match(getText(res), /^Warning: clientFramework svelte isn't a value JHipster accepts\..*A declared blueprint may accept it\.\n\nJDL is valid/s);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+    }
+  });
 });
 
 describe("validate_jdl with entity-only JDL", () => {

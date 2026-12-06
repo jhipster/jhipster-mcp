@@ -7,7 +7,7 @@ Tools are the **verbs** — the agent calls them to do work. You don't call tool
 **Two rules apply to every tool:**
 
 1. Every tool takes an absolute **`workingDirectory`** (the server has no cwd).
-2. Every JHipster invocation runs **non-interactively** (`--force`, plus `--skip-git` on `jhipster jdl` and app generation, and `CI=true`). Nothing can answer a prompt, so a command that asks a question fails at once.
+2. Every JHipster invocation runs **non-interactively** (`--force`, plus `--skip-git` on `jhipster jdl` and app generation, and `CI=true`). Nothing can answer a prompt, so a command that asks a question fails at once. `generate_deployment` uses `--defaults --force` and no `--skip-git`.
 
 ## The thirteen tools
 
@@ -43,7 +43,7 @@ The five JDL-applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, 
 
 ### `validate_jdl`
 
-Checks JDL for errors **without modifying any project**. Runs a fast local structural lint (empty input, unbalanced braces) first, then generates from the JDL in an isolated throwaway directory and discards it — so syntax/semantic errors surface before a real run.
+Checks JDL for errors **without modifying any project**. Runs a fast local lint first (empty input, unbalanced braces, and values JHipster doesn't accept for applicationType, authenticationType, databaseType, clientFramework and buildTool, which its parser lets through; when the JDL or project declares blueprints, those values only warn, since a blueprint can add its own), then generates from the JDL in an isolated throwaway directory and discards it — so syntax/semantic errors surface before a real run.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
@@ -88,22 +88,24 @@ The git-free upgrade preview. Regenerates the project's own model in an isolated
 | `workingDirectory` | ✅ | An existing JHipster project. |
 | `targetVersion` | | Generator version to regenerate with (e.g. `8.7.4`), run via `npx`. Omit to use the generator on PATH (or `JHIPSTER_MCP_GENERATOR_VERSION`). |
 
-Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` (file-level paths + counts). **`modified` mixes the generator's changes with your own customizations** — review each. Apply anything you want through your own git. See [Advanced → Upgrading](08-advanced-and-customization.md#upgrading-your-jhipster-version).
+Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` (file-level paths + counts). **`modified` mixes the generator's changes with your own customizations** — review each. If `export-jdl` or the regeneration exits non-zero, the tool returns an error with the command and JHipster's output instead of a diff, since a partial regeneration would report most files as removed. Apply anything you want through your own git. See [Advanced → Upgrading](08-advanced-and-customization.md#upgrading-your-jhipster-version).
 
 ### `create_app_from_jdl`
 
-Scaffolds a **new** application: writes the JDL into the target directory and runs `jhipster jdl <file>`. The directory must be **empty** (`.git` / `.DS_Store` ignored) — it refuses to overwrite a populated dir.
+Scaffolds a **new** application: writes the JDL into the target directory and runs `jhipster jdl <file>`. The directory must be **empty** (`.git` / `.DS_Store` ignored) — it refuses to overwrite a populated dir, including one that holds only your own JDL file. When a run fails and its JDL file is the only thing it left, the tool removes that file, so you can retry in the same folder. A missing directory is created just before a real run, so a dry run or a cancelled config prompt leaves nothing behind.
+
+When JHipster rejects a key in the JDL's `config` block ("Found an invalid token 'packageFolder'"), the result says the key isn't a JDL option, and for `packageFolder`, that JHipster derives it from `packageName`. `validate_jdl` and the other JDL-applying tools add the same note.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | Empty or non-existent dir; created if missing. |
 | `jdl` | ✅ | Full JDL with at least one `application { config { … } }` block. |
-| `jdlFilename` | | Defaults to `app.jdl`. |
+| `jdlFilename` | | Defaults to `app.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/app.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
 | `dryRun` | | Preview without writing. |
 | `blueprints` | | Generator blueprints, e.g. `["kotlin"]` → `--blueprints kotlin`. Must be installed where jhipster runs. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl` (e.g. `["--skip-install"]`). |
+| `extraArgs` | | Extra flags forwarded to `jhipster jdl` (e.g. `["--skip-install"]`). `--help`, `-h`, `--version` and `-V` are refused, since they generate nothing. |
 
-> **Asks before defaulting:** if your JDL's single `application` block omits the database, authentication, or client framework, and your host supports MCP elicitation, the tool will ask you to choose (rather than silently defaulting) before it generates. Decline to accept JHipster's defaults, or cancel to abort. Skipped on a dry run and when the JDL already sets them. See [page 7](07-context-management.md#7-elicitation-asking-instead-of-guessing).
+> **Asks before defaulting:** if your JDL's single `application` block omits the authentication type or client framework (the client framework isn't asked for a microservice or a `skipClient true` app, where JHipster's default is `no`), and your host supports MCP elicitation, the tool will ask you to choose (rather than silently defaulting) before it generates. Decline to accept JHipster's defaults, or cancel to abort; the cancel message lists the config lines to add so the question isn't asked again. It never asks about the database: JHipster defaults to SQL with PostgreSQL, and a JDL that sets a NoSQL `prodDatabaseType` (`mongodb`, `cassandra`, `couchbase`, `neo4j`) without `databaseType` gets the matching `databaseType` line added, since JHipster would otherwise fall back to `sql` and fail. Skipped on a dry run and when the JDL already sets them. See [page 7](07-context-management.md#7-elicitation-asking-instead-of-guessing).
 
 ### `import_jdl`
 
@@ -113,11 +115,11 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | An existing project. |
 | `jdl` | ✅ | JDL to apply. |
-| `jdlFilename` | | Defaults to `changes.jdl`. |
+| `jdlFilename` | | Defaults to `changes.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/changes.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. `--help`, `-h`, `--version` and `-V` are refused. |
 
 ### `add_entity`
 
@@ -164,24 +166,24 @@ Runs `jhipster ci-cd <provider> --force --defaults` in an existing JHipster proj
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `pipeline` | ✅ | `jenkins` / `github` / `gitlab` / `azure` / `travis` / `circle`. |
-| `extraArgs` | | Extra `--` options forwarded to `jhipster ci-cd`. Bare words are refused, since `ci-cd` would read them as more pipelines. |
+| `extraArgs` | | Extra `--` options forwarded to `jhipster ci-cd`. Bare words are refused, since `ci-cd` would read them as more pipelines, and so are `--help`, `-h`, `--version` and `-V`. |
 
 ### `generate_deployment`
 
-Builds a declarative JDL `deployment { … }` block and applies it with `jhipster jdl` — the non-interactive way to scaffold a docker-compose or kubernetes deployment for one or more already-generated apps.
+Generates a Docker Compose or Kubernetes deployment for one or more already-generated apps. It writes your answers to the deployment folder's `.yo-rc.json` and runs `jhipster docker-compose` or `jhipster kubernetes` with `--defaults`, so nothing prompts. (JHipster 9.4 can't apply a JDL file that has only a `deployment` block: it generates a default app instead.) The result includes the equivalent `deployment { … }` block, to add to the apps' JDL, unless JHipster's JDL wouldn't accept it (for example, an app folder name with `-`); then it says why. Options from an earlier run that you leave out are dropped, so the deployment always matches the arguments.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
-| `workingDirectory` | ✅ | Deployment directory (created if missing); JHipster resolves `appsFolders` relative to it. |
+| `workingDirectory` | ✅ | A new folder next to the apps, such as `<parent>/docker-compose` (created if missing). |
 | `deploymentType` | ✅ | `docker-compose` or `kubernetes`. |
 | `appsFolders` | ✅ | App folder names to include, e.g. `["store", "invoice"]`. |
-| `dockerRepositoryName` | | Docker registry/repository prefix for images. |
+| `dockerRepositoryName` | | Docker registry/repository prefix for images. JHipster uses it only for Kubernetes; Docker Compose runs the locally built images. |
 | `monitoring` | | `no` / `prometheus`. |
-| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. |
+| `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Defaults to the apps' own setting, from their `.yo-rc.json`. An app without the key gets JHipster's default: `consul` for a gateway or microservice, `no` otherwise. The result warns if the apps or this value disagree. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
 
-The named apps must already be generated JHipster apps that JHipster can find relative to `workingDirectory` (typically the deployment dir sits alongside them). There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
+The named apps must already be generated JHipster apps in `workingDirectory`'s parent folder. If one isn't there, or `workingDirectory` is itself an app (or the apps' parent folder), the tool says so, suggests a folder, and generates nothing. There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
 
 ### `run_jhipster`
 
@@ -201,13 +203,14 @@ See [Advanced usage](08-advanced-and-customization.md#the-run_jhipster-escape-ha
 
 Pass **`dryRun: true`** to any of the five applying tools to get a true no-write preview. The server generates the change in a **throwaway temp copy** of your project (copied without `node_modules`, `.git`, `.angular`, `.gradle` and build output, with symlinks resolved so nothing can write through them back into your project), reports what *would* be produced, and discards it. Your project is never modified.
 
-> ⚠️ This is **not** JHipster's `--dry-run`. In JHipster 9, `--dry-run` only *prints conflicts* — it still writes files. So this server isolates instead of relying on that flag. See [page 7](07-context-management.md#dry-run-is-isolation-not-a-flag).
+> ⚠️ This is **not** JHipster's `--dry-run`. JHipster 9.0's `--dry-run` still wrote files, and 9.4.0's fails for JDL with a `deployment` block, leaving an empty deployment folder behind. So this server isolates instead of relying on that flag. See [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag).
 
 ## Safe-apply: backup & rollback
 
 The four tools that modify an **existing** project — `import_jdl`, `add_entity`, `add_relationship`, `set_option` — accept an opt-in **`backup: true`**. Before the `--force` run, the server copies your project into a temp backup directory (excluding large regenerable folders: `node_modules`, `.git`, `target`, `build`, `dist`, `.gradle`), so a bad generation is one restore away.
 
-- The backup path and a one-line change summary are surfaced in the result text, with a ready-to-paste `cp -R … && rm -rf …` rollback command.
+- The backup path and a one-line change summary are surfaced in the result text, with a ready-to-paste rollback command. It puts the project back exactly as it was (contents, permissions and timestamps), deletes files the run added, then removes the backup. The excluded folders are left as they are, so run a clean build afterwards. The command uses only `find`, `rm` and `cp`, so it also works on slim images without `rsync`.
+- If the run fails to start after the backup was taken (for example, `jhipster` isn't on `PATH`), the error names the backup and includes the same rollback command.
 - The path is also in `structuredContent.backupPath`.
 - It's a **backup directory, not git** — the server never touches your repo, consistent with its no-git principle. (Resolving conflicts and committing remain yours, via your own git.)
 - Ignored on a dry run (nothing is written, so nothing needs backing up). `create_app_from_jdl` has no `backup` flag — it requires an empty directory, so there's nothing to snapshot.
@@ -225,11 +228,14 @@ Every tool that runs `jhipster` returns machine-readable `structuredContent` alo
   "success": true,
   "dryRun": false,
   "entities": ["Customer", "Order"],          // parsed from the applied JDL
-  "filesChanged": [{ "action": "create", "path": "src/main/java/..." }],
+  "filesChanged": [{ "action": "force", "path": "src/main/webapp/..." }], // at most 50; overwrites and conflicts first
+  "fileCounts": { "create": 412, "force": 3 },  // every file, by action
   "warnings": ["WARNING! ..."],
   "backupPath": "/tmp/jhipster-mcp-backup-shop-XXXX"  // only when backup: true
 }
 ```
+
+The text result starts with the outcome, the change summary and up to 10 warnings (`Succeeded (exit 0). 412 file changes: 409 create, 3 force. 1 warning: ...`), so they're seen even when the rest is skimmed. A dry run's result puts the note that your project wasn't modified before that line. The output below leaves out JHipster's banner, the per-file lines (they're counted in the change summary and `fileCounts`), stack traces and the warnings already listed, and keeps at most the first 10 and last 40 remaining lines of stdout and of stderr. `info` (and `run_jhipster` with `info`) returns its whole report. When anything is left out, the text ends with `Full output: <path>`, a log file with everything JHipster printed, readable only by you. The server keeps the 20 newest logs. A new app's result is about 5K characters instead of about 40K.
 
 Pre-flight guard failures (allowlist, non-empty dir, lint errors) return an `isError` text result **without** `structuredContent`. More on why this matters in [page 7](07-context-management.md).
 
