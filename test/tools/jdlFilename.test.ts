@@ -95,7 +95,7 @@ describe("jdlFilename", () => {
       const outside = path.join(tmp.path, "outside.jdl");
       await writeFile(outside, "original");
       await symlink(outside, path.join(project, "changes.jdl"));
-      const res = await call({});
+      const res = await call({ jdlFilename: "changes.jdl" });
       assert.equal(res.isError, true);
       assert.match(getText(res), /isn't a regular file/);
       assert.equal(await readFile(outside, "utf8"), "original");
