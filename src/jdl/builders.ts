@@ -34,7 +34,7 @@ function assertFieldName(name: string): void {
   }
 }
 
-// JHipster's JDL reader deletes everything from // to the end of a line, even inside strings and patterns,
+// JHipster 9.4's JDL reader deletes everything from // to the end of a line, even inside strings and patterns,
 // and its strings have no escapes, so every value written into JDL is checked against both.
 const LINE_BREAK = /[\n\r\u2028\u2029]/;
 
@@ -45,22 +45,25 @@ function jdlString(value: string, what: string): string {
   return `"${value}"`;
 }
 
+// JDL's NAME token. After "with", JDL accepts only a NAME or a string, so a number is written as a string too.
 const NAME_VALUE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-/** A value JDL reads as a name (dto with mapstruct) when it is one, and as a string ("../shared") otherwise. */
+/** A value JDL reads as a name (dto with mapstruct) when it is one, and as a string ("../shared", "10") otherwise. */
 function jdlValue(value: string | number, what: string): string {
-  if (typeof value === "number") return String(value);
-  return NAME_VALUE.test(value) ? value : jdlString(value, what);
+  const text = String(value);
+  return NAME_VALUE.test(text) ? text : jdlString(text, what);
 }
 
-const NUMBER = String.raw`\(\s*-?\d+(?:\.\d+)?\s*\)`;
-const INTEGER = String.raw`\(\s*\d+\s*\)`;
+// Spaces and tabs only: \s would also match line breaks
+const NUMBER = String.raw`\([ \t]*-?\d+(?:\.\d+)?[ \t]*\)`;
+const INTEGER = String.raw`\([ \t]*\d+[ \t]*\)`;
 const SIMPLE_VALIDATION = String.raw`(?:required|unique|(?:min|max)${NUMBER}|(?:minlength|maxlength|minbytes|maxbytes)${INTEGER})`;
 // One or more space-separated validations, such as "required" or "required unique minlength(2)"
-const VALIDATIONS = new RegExp(String.raw`^${SIMPLE_VALIDATION}(?:\s+${SIMPLE_VALIDATION})*$`);
+const VALIDATIONS = new RegExp(String.raw`^${SIMPLE_VALIDATION}(?:[ \t]+${SIMPLE_VALIDATION})*$`);
 // JDL reads a pattern from its first / to the last / on the line, so the regex may contain / but not a line break.
-// It can't start with * (that opens a /* comment) or contain // (the reader strips it).
-const PATTERN = /^pattern\(\/(?!\*)[^\n\r\u2028\u2029]+\/\)$/;
+// It can't start with * (that opens a /* comment), contain // (the reader strips it), or contain /) (so a second
+// pattern or other validations can't hide inside one).
+const PATTERN = /^pattern\(\/(?!\*)(?:(?!\/\))[^\n\r\u2028\u2029])+\/\)$/;
 
 function renderValidations(field: string, validations: string[]): string {
   const patterns = validations.filter((v) => v.trim().startsWith("pattern("));
@@ -71,7 +74,7 @@ function renderValidations(field: string, validations: string[]): string {
     const ok = v.trim().startsWith("pattern(") ? PATTERN.test(v.trim()) && !v.includes("//") : VALIDATIONS.test(v.trim());
     if (!ok) {
       throw new Error(
-        `Invalid validation "${v}" on field "${field}": use required, unique, min(n), max(n), minlength(n), maxlength(n), minbytes(n), maxbytes(n) or pattern(/regex/), where the regex has no line breaks or //`,
+        `Invalid validation "${v}" on field "${field}": use required, unique, min(n), max(n), minlength(n), maxlength(n), minbytes(n), maxbytes(n) or pattern(/regex/), where the regex has no line breaks, // or /) and doesn't start with *`,
       );
     }
   }
@@ -84,11 +87,13 @@ function assertOptionKey(key: string): void {
   }
 }
 
-/** The JDL for an option. true is a unary option (readOnly Customer); false returns undefined, because JDL has no way to say "off". */
-function optionJdl(key: string, target: string, value: string | number | boolean | undefined, except = ""): string | undefined {
+/** The JDL for an option. true (or "true") is a unary option (readOnly Customer); false is rejected, because JDL has no way to say "off". */
+function optionJdl(key: string, target: string, value: string | number | boolean | undefined, except = ""): string {
   assertOptionKey(key);
-  if (value === false) return undefined;
-  if (value === undefined || value === true) return `${key} ${target}${except}`;
+  if (value === false || value === "false") {
+    throw new Error(`Option "${key}" can't be false: JDL turns an option on by naming it, so leave it out instead.`);
+  }
+  if (value === undefined || value === true || value === "true") return `${key} ${target}${except}`;
   return `${key} ${target} with ${jdlValue(value, `value for option "${key}"`)}${except}`;
 }
 
@@ -110,8 +115,7 @@ export function buildEntityJdl(entity: EntityDef): string {
   lines.push("}");
   if (entity.options) {
     for (const [key, value] of Object.entries(entity.options)) {
-      const line = optionJdl(key, entity.name, value);
-      if (line) lines.push(line);
+      lines.push(optionJdl(key, entity.name, value));
     }
   }
   return lines.join("\n");
@@ -211,11 +215,7 @@ export function buildOptionJdl(opt: OptionEntry): string {
           return e;
         }).join(", ")}`
       : "";
-  const line = optionJdl(opt.option, target, opt.value, except);
-  if (!line) {
-    throw new Error(`Option "${opt.option}" can't be false: JDL turns an option on by naming it, so leave it out instead.`);
-  }
-  return line;
+  return optionJdl(opt.option, target, opt.value, except);
 }
 
 /**
@@ -479,8 +479,14 @@ export function deploymentJdlProblems(cfg: DeploymentConfig): string[] {
     }
   }
   for (const [key, value] of Object.entries(cfg.options ?? {})) {
-    const problem = JDL_STRING_KEYS.has(key) && typeof value === "string" ? jdlStringProblem(value) : undefined;
-    if (problem && !problems.some((p) => p.startsWith(`${key} `))) problems.push(`${key} ${problem} (${value})`);
+    if (problems.some((p) => p.startsWith(`${key} `))) continue;
+    if (JDL_STRING_KEYS.has(key)) {
+      const problem = typeof value === "string" ? jdlStringProblem(value) : undefined;
+      if (problem) problems.push(`${key} ${problem} (${value})`);
+      continue;
+    }
+    const notNames = (Array.isArray(value) ? value : [value]).filter((v) => typeof v === "string" && !NAME_VALUE.test(v));
+    if (notNames.length) problems.push(`${key} must be a single name of letters, digits, _ and - (${notNames.join(", ")})`);
   }
   return problems;
 }

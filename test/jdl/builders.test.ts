@@ -83,6 +83,9 @@ describe("buildDeploymentJdl", () => {
     assert.doesNotThrow(() => assertDeploymentConfig(cfg));
     assert.deepEqual(deploymentJdlProblems(cfg), ["dockerRepositoryName can't contain double quotes, line breaks or // (https://registry.example.com/me)"]);
     assert.throws(() => buildDeploymentJdl(cfg), /can't contain double quotes, line breaks or \/\//);
+    assert.deepEqual(deploymentJdlProblems({ deploymentType: "kubernetes", appsFolders: ["store"], options: { kubernetesNamespace: "team.a", istio: true } }), [
+      "kubernetesNamespace must be a single name of letters, digits, _ and - (team.a)",
+    ]);
     assert.throws(
       () => assertDeploymentConfig({ deploymentType: "kubernetes", appsFolders: ["store"], options: { dockerPushCommand: ["a }\nentity Evil {"] } }),
       /Invalid value for deployment option "dockerPushCommand"/,
@@ -254,10 +257,13 @@ describe("buildEntityJdl", () => {
     assert.match(jdl, /service Order with serviceClass/);
   });
 
-  it("renders true as a unary option and leaves false out", () => {
-    const jdl = buildEntityJdl({ name: "Order", options: { readOnly: true, skipClient: false } });
+  it("renders true as a unary option and rejects false, which JDL can't express", () => {
+    const jdl = buildEntityJdl({ name: "Order", options: { readOnly: true, skipClient: "true" } });
     assert.match(jdl, /^readOnly Order$/m);
-    assert.doesNotMatch(jdl, /with true|skipClient/);
+    assert.match(jdl, /^skipClient Order$/m);
+    assert.doesNotMatch(jdl, /with true/);
+    assert.throws(() => buildEntityJdl({ name: "Order", options: { readOnly: false } }), /can't be false/);
+    assert.throws(() => buildEntityJdl({ name: "Order", options: { readOnly: "false" } }), /can't be false/);
   });
 
   it("rejects option values and validations that could inject JDL", () => {
@@ -296,6 +302,9 @@ describe("buildEntityJdl", () => {
     assert.throws(bad("pattern(/https?:\/\/x|a//b/)"), /Invalid validation/);
     assert.throws(bad("pattern(/*x/)"), /Invalid validation/);
     assert.throws(bad("min(1.5) required\nentity Evil {"), /Invalid validation/);
+    assert.throws(bad("required\r\nunique"), /Invalid validation/);
+    assert.throws(bad("min(\n5)"), /Invalid validation/);
+    assert.throws(bad("pattern(/a/) unique pattern(/b/)"), /Invalid validation/);
     assert.throws(
       () => buildEntityJdl({ name: "Order", fields: [{ name: "x", type: "String", validations: ["pattern(/a/)", "pattern(/b/)"] }] }),
       /one per field/,
@@ -424,6 +433,12 @@ describe("buildOptionJdl", () => {
 
   it("rejects false, which JDL can't express", () => {
     assert.throws(() => buildOptionJdl({ option: "readOnly", value: false, entities: ["Order"] }), /can't be false/);
+    assert.throws(() => buildOptionJdl({ option: "readOnly", value: "false", entities: ["Order"] }), /can't be false/);
+  });
+
+  it("writes a number as a string, since JDL takes only a name or a string after with", () => {
+    assert.equal(buildOptionJdl({ option: "someOption", value: "10" }), 'someOption * with "10"');
+    assert.equal(buildOptionJdl({ option: "someOption", value: 10 }), 'someOption * with "10"');
   });
 
   it("renders 'paginate * with pagination'", () => {
