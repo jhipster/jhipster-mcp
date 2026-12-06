@@ -1,8 +1,8 @@
 import { writeFile, readFile, mkdtemp, rm, cp, access, constants, lstat, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
-import { buildBlueprintsArgs } from "./jdl/builders.js";
+import { runJhipster, formatRunResult, assertNoInfoFlags, type RunResult } from "./jhipster.js";
+import { buildBlueprintsArgs, checkConfigValues, jdlDeclaresBlueprints } from "./jdl/builders.js";
 import { assertWithinRoot } from "./config.js";
 import type { OnData } from "./progress.js";
 
@@ -45,6 +45,48 @@ export interface ApplyJdlResult extends RunResult {
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
   backupPath?: string;
+  /** Config values core JHipster doesn't accept, let through because a blueprint is in use. */
+  warnings?: string[];
+}
+
+/** Whether a blueprint is passed, named in extraArgs, declared in the JDL, or recorded in the project's .yo-rc.json. */
+async function usesBlueprints(opts: PreflightOptions): Promise<boolean> {
+  if ((opts.blueprints ?? []).some((b) => b.trim().length > 0)) return true;
+  if ((opts.extraArgs ?? []).some((a) => /^--blueprints?(=|$)/.test(a))) return true;
+  return jdlDeclaresBlueprints(opts.jdl) || (await projectUsesBlueprints(opts.workingDirectory));
+}
+
+/** Whether the project's .yo-rc.json records any blueprints. */
+export async function projectUsesBlueprints(dir: string): Promise<boolean> {
+  try {
+    const yoRc = JSON.parse(await readFile(path.join(dir, ".yo-rc.json"), "utf8"));
+    const blueprints = yoRc?.["generator-jhipster"]?.blueprints;
+    return Array.isArray(blueprints) && blueprints.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export interface PreflightOptions {
+  workingDirectory: string;
+  jdl: string;
+  blueprints?: string[];
+  extraArgs?: string[];
+}
+
+/**
+ * Checks that run before anything is written: no `--help` or `--version` in extraArgs, and config values core
+ * JHipster accepts. Throws when a check fails. When a blueprint is in use, config value problems come back as
+ * warnings instead, since a blueprint can add its own values.
+ */
+export async function preflightJdl(opts: PreflightOptions): Promise<string[]> {
+  assertNoInfoFlags(opts.extraArgs ?? []);
+  const issues = checkConfigValues(opts.jdl);
+  if (issues.length === 0) return [];
+  if (await usesBlueprints(opts)) {
+    return issues.map((issue) => `Warning: ${issue} Generating anyway, since a blueprint is in use and may accept it.`);
+  }
+  throw new Error(`Nothing was generated.\n${issues.join("\n")}`);
 }
 
 /**
@@ -275,6 +317,7 @@ async function assertSafeJdlTarget(workingDirectory: string, rel: string): Promi
  */
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
+  const warnings = await preflightJdl(opts);
   const rel = resolveJdlFilename(opts.workingDirectory, opts.filename);
   const jdlPath = path.join(opts.workingDirectory, rel);
   // Blueprint flags ride alongside any caller-supplied extra args.
@@ -287,7 +330,7 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       extraArgs,
       onData: opts.onData,
     });
-    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: true };
+    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: true, warnings };
   }
 
   await assertSafeJdlTarget(opts.workingDirectory, rel);
@@ -303,7 +346,7 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       args: ["jdl", rel, ...BASE_ARGS, ...extraArgs],
       onData: opts.onData,
     });
-    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: false, backupPath };
+    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: false, backupPath, warnings };
   } catch (err) {
     if (!backupPath) throw err;
     const message = err instanceof Error ? err.message : String(err);
@@ -395,5 +438,7 @@ export function formatApplyResult(
 
   const backup = result.backupPath ? `\n\n${formatBackupNote(result.backupPath, result.projectDir)}` : "";
 
-  return `${note}${formatRunResult(result, { intro })}${unknownKeyHint(jdl, result)}${backup}`;
+  const warnings = result.warnings?.length ? `${result.warnings.join("\n")}\n\n` : "";
+
+  return `${warnings}${note}${formatRunResult(result, { intro })}${unknownKeyHint(jdl, result)}${backup}`;
 }

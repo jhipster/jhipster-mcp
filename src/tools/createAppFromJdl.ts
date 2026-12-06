@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeProgressReporter } from "../progress.js";
-import { applyJdl, formatApplyResult, resolveJdlFilename } from "../apply.js";
+import { applyJdl, formatApplyResult, preflightJdl, resolveJdlFilename } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import {
@@ -131,7 +131,7 @@ const inputShape = {
     .array(z.string())
     .default([])
     .describe(
-      "Additional flags forwarded to `jhipster jdl` (e.g. ['--skip-install']).",
+      "Additional flags forwarded to `jhipster jdl` (e.g. ['--skip-install']). --help, -h, --version and -V are refused, since they generate nothing.",
     ),
 };
 
@@ -154,6 +154,8 @@ export function registerCreateAppFromJdl(server: McpServer): void {
     async ({ workingDirectory, jdl, jdlFilename, dryRun, blueprints, extraArgs }, extra) => {
       assertWithinRoot(workingDirectory);
       const jdlPath = resolveJdlFilename(workingDirectory, jdlFilename);
+      // Refuse bad config values before asking the user anything.
+      await preflightJdl({ workingDirectory, jdl, blueprints, extraArgs });
       // A missing folder counts as empty. It's created only right before a real
       // run, so a dry run or a cancelled prompt leaves nothing behind.
       const entries = await readdir(workingDirectory).catch((err: NodeJS.ErrnoException) => {

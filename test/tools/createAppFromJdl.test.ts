@@ -296,4 +296,74 @@ describe("create_app_from_jdl tool", () => {
       await tmp.cleanup();
     }
   });
+
+  it("refuses --help in extraArgs before writing the JDL", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const res = (await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: {
+          workingDirectory: tmp.path,
+          jdl: "application { config { baseName demo } }",
+          extraArgs: ["--help"],
+        },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError, true);
+      assert.match(getText(res), /--help only prints JHipster's usage/);
+      assert.deepEqual(await readdir(tmp.path), [], "nothing should be written, so a retry isn't refused as non-empty");
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("refuses a bad config value before creating the directory or asking for config", async () => {
+    const tmp = await makeTempDir();
+    const target = path.join(tmp.path, "app");
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      const res = (await client.callTool({
+        name: "create_app_from_jdl",
+        arguments: { workingDirectory: target, jdl: "application { config { baseName demo clientFramework react18 } }" },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      assert.equal(res.isError, true);
+      assert.match(getText(res), /clientFramework react18 isn't a value JHipster accepts/);
+      await assert.rejects(access(target), /ENOENT/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("warns instead of refusing a config value when a blueprint is in use", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerCreateAppFromJdl);
+    try {
+      for (const args of [
+        { jdl: "application { config { baseName demo clientFramework svelte } }", blueprints: ["generator-jhipster-svelte"] },
+        { jdl: "application { config { baseName demo blueprints [generator-jhipster-svelte] clientFramework svelte } }" },
+      ]) {
+        const dir = path.join(tmp.path, String(args.blueprints?.length ?? 0));
+        const res = (await client.callTool({
+          name: "create_app_from_jdl",
+          arguments: { workingDirectory: dir, dryRun: true, ...args },
+        })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+        assert.equal(res.isError ?? false, false);
+        assert.match(getText(res), /^Warning: clientFramework svelte isn't a value JHipster accepts\..*blueprint is in use/);
+      }
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
 });

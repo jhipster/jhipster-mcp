@@ -33,7 +33,7 @@ The five JDL-applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, 
 
 ### `validate_jdl`
 
-Checks JDL for errors **without modifying any project**. Runs a fast local structural lint (empty input, unbalanced braces) first, then generates from the JDL in an isolated throwaway directory and discards it — so syntax/semantic errors surface before a real run.
+Checks JDL for errors **without modifying any project**. Runs a fast local lint first (empty input, unbalanced braces, and values JHipster doesn't accept for applicationType, authenticationType, databaseType, clientFramework and buildTool, which its parser lets through; when the JDL or project declares blueprints, those values only warn, since a blueprint can add its own), then generates from the JDL in an isolated throwaway directory and discards it — so syntax/semantic errors surface before a real run.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
@@ -93,7 +93,7 @@ When JHipster rejects a key in the JDL's `config` block ("Found an invalid token
 | `jdlFilename` | | Defaults to `app.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/app.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
 | `dryRun` | | Preview without writing. |
 | `blueprints` | | Generator blueprints, e.g. `["kotlin"]` → `--blueprints kotlin`. Must be installed where jhipster runs. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl` (e.g. `["--skip-install"]`). |
+| `extraArgs` | | Extra flags forwarded to `jhipster jdl` (e.g. `["--skip-install"]`). `--help`, `-h`, `--version` and `-V` are refused, since they generate nothing. |
 
 > **Asks before defaulting:** if your JDL's single `application` block omits the authentication type or client framework (the client framework isn't asked for a microservice or a `skipClient true` app, where JHipster's default is `no`), and your host supports MCP elicitation, the tool will ask you to choose (rather than silently defaulting) before it generates. Decline to accept JHipster's defaults, or cancel to abort; the cancel message lists the config lines to add so the question isn't asked again. It never asks about the database: JHipster defaults to SQL with PostgreSQL, and a JDL that sets a NoSQL `prodDatabaseType` (`mongodb`, `cassandra`, `couchbase`, `neo4j`) without `databaseType` gets the matching `databaseType` line added, since JHipster would otherwise fall back to `sql` and fail. Skipped on a dry run and when the JDL already sets them. See [page 7](07-context-management.md#7-elicitation-asking-instead-of-guessing).
 
@@ -109,7 +109,7 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. `--help`, `-h`, `--version` and `-V` are refused. |
 
 ### `add_entity`
 
@@ -156,7 +156,7 @@ Runs `jhipster ci-cd --ci-cd=<provider>`.
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `pipeline` | ✅ | `jenkins` / `github` / `gitlab` / `azure` / `travis` / `circle`. |
-| `extraArgs` | | Extra flags forwarded to `jhipster ci-cd`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster ci-cd`. `--help`, `-h`, `--version` and `-V` are refused. |
 
 ### `generate_deployment`
 
@@ -171,7 +171,7 @@ Builds a declarative JDL `deployment { … }` block and applies it with `jhipste
 | `monitoring` | | `no` / `prometheus`. |
 | `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Set it to match the apps: when it's left out, JHipster 9.4 defaults to consul even if the apps use eureka. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
-| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. |
+| `extraArgs` | | Extra flags forwarded to `jhipster jdl`. `--help`, `-h`, `--version` and `-V` are refused. |
 
 The named apps must already be generated JHipster apps that JHipster can find relative to `workingDirectory` (typically the deployment dir sits alongside them). There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
 

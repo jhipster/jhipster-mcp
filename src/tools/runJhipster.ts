@@ -88,6 +88,7 @@ export function registerRunJhipster(server: McpServer): void {
       const fullArgs = [subcommand, ...args];
       if (!fullArgs.includes("--force")) fullArgs.push("--force");
       const result = await runJhipster({
+        allowInfoFlags: true,
         cwd: workingDirectory,
         args: fullArgs,
         onData: makeProgressReporter(extra),
