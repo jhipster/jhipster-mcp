@@ -129,6 +129,9 @@ describe("MCP prompts", () => {
       assert.match(text, /applicationType microservice/);
       assert.match(text, /gateway/);
       assert.match(text, /validate_jdl/);
+      assert.match(text, /add `microservice <Entities> with <service>`/);
+      assert.match(text, /only on entities that move into a microservice/);
+      assert.match(text, /without a `workingDirectory`/);
     } finally {
       await close();
     }
