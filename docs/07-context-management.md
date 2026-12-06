@@ -22,7 +22,8 @@ Every JHipster-running tool returns two things — human text *and* a machine-re
 ```jsonc
 { "success": true, "exitCode": 0, "dryRun": false,
   "entities": ["Customer", "Order"],
-  "filesChanged": [{ "action": "create", "path": "..." }],
+  "filesChanged": [{ "action": "force", "path": "..." }],
+  "fileCounts": { "create": 412, "force": 3 },
   "warnings": ["..."], "command": "jhipster jdl ..." }
 ```
 
@@ -30,7 +31,7 @@ The agent doesn't re-parse log lines to figure out what happened — it reads th
 
 ## 3. Progress streaming: long runs stay visible
 
-Scaffolds can take 30–90 seconds. Rather than going silent and then dumping everything at the end, the server **streams the generator's output as MCP progress notifications** — one note per output line — while `jhipster` runs, when the host requests progress. You see it working in real time, and the full output still comes back at the end. (Engine details on [page 9](09-how-it-works.md).)
+Scaffolds can take 30–90 seconds. Rather than going silent and then dumping everything at the end, the server **streams the generator's output as MCP progress notifications** — one note per output line — while `jhipster` runs, when the host requests progress. You see it working in real time, and the result at the end is condensed: no banner, no per-file lines, no stack traces, with the full output saved to a log file the result names. (Engine details on [page 9](09-how-it-works.md).)
 
 ## 4. Dry run is *isolation*, not a flag
 
@@ -65,7 +66,7 @@ A host can **auto-approve** the read-only tools (no confirmation prompt) and **g
 The server runs cheap guards **before** spawning JHipster:
 
 - `workingDirectory` must be an absolute path that exists.
-- `create_app_from_jdl` refuses a non-empty directory.
+- `create_app_from_jdl` refuses a non-empty directory. When a create fails and its JDL file is the only thing it left, the tool removes that file, so a retry in the same folder isn't refused.
 - `validate_jdl` runs a local lint (empty input, unbalanced braces) with no spawn at all.
 - `run_jhipster` checks the subcommand allowlist and arg pattern.
 

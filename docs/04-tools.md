@@ -82,7 +82,9 @@ Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` 
 
 ### `create_app_from_jdl`
 
-Scaffolds a **new** application: writes the JDL into the target directory and runs `jhipster jdl <file>`. The directory must be **empty** (`.git` / `.DS_Store` ignored) — it refuses to overwrite a populated dir. A missing directory is created just before a real run, so a dry run or a cancelled config prompt leaves nothing behind.
+Scaffolds a **new** application: writes the JDL into the target directory and runs `jhipster jdl <file>`. The directory must be **empty** (`.git` / `.DS_Store` ignored) — it refuses to overwrite a populated dir, including one that holds only your own JDL file. When a run fails and its JDL file is the only thing it left, the tool removes that file, so you can retry in the same folder. A missing directory is created just before a real run, so a dry run or a cancelled config prompt leaves nothing behind.
+
+When JHipster rejects a key in the JDL's `config` block ("Found an invalid token 'packageFolder'"), the result says the key isn't a JDL option, and for `packageFolder`, that JHipster derives it from `packageName`. `validate_jdl` and the other JDL-applying tools add the same note.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
@@ -216,11 +218,14 @@ Every tool that runs `jhipster` returns machine-readable `structuredContent` alo
   "success": true,
   "dryRun": false,
   "entities": ["Customer", "Order"],          // parsed from the applied JDL
-  "filesChanged": [{ "action": "create", "path": "src/main/java/..." }],
+  "filesChanged": [{ "action": "force", "path": "src/main/webapp/..." }], // at most 50; overwrites and conflicts first
+  "fileCounts": { "create": 412, "force": 3 },  // every file, by action
   "warnings": ["WARNING! ..."],
   "backupPath": "/tmp/jhipster-mcp-backup-shop-XXXX"  // only when backup: true
 }
 ```
+
+The text result starts with the outcome, the change summary and up to 10 warnings (`Succeeded (exit 0). 412 file changes: 409 create, 3 force. 1 warning: ...`), so they're seen even when the rest is skimmed. A dry run's result puts the note that your project wasn't modified before that line. The output below leaves out JHipster's banner, the per-file lines (they're counted in the change summary and `fileCounts`), stack traces and the warnings already listed, and keeps at most the first 10 and last 40 remaining lines of stdout and of stderr. `info` (and `run_jhipster` with `info`) returns its whole report. When anything is left out, the text ends with `Full output: <path>`, a log file with everything JHipster printed, readable only by you. The server keeps the 20 newest logs. A new app's result is about 5K characters instead of about 40K.
 
 Pre-flight guard failures (allowlist, non-empty dir, lint errors) return an `isError` text result **without** `structuredContent`. More on why this matters in [page 7](07-context-management.md).
 

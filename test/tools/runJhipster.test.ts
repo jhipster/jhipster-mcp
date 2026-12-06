@@ -96,4 +96,25 @@ describe("run_jhipster tool", () => {
       await tmp.cleanup();
     }
   });
+  it("returns all of info's output", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_LINES = "120";
+    const { client, close } = await createMcpPair(registerRunJhipster);
+    try {
+      const res = await client.callTool({
+        name: "run_jhipster",
+        arguments: { workingDirectory: tmp.path, subcommand: "info", args: [] },
+      });
+      const text = getText(res as never);
+      assert.match(text, /\nstep 60\n/);
+      assert.doesNotMatch(text, /omitted|Full output/);
+    } finally {
+      delete process.env.FAKE_JHIPSTER_LINES;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
 });
