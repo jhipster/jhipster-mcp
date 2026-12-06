@@ -1,6 +1,10 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { access, constants } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { formatStatus, stripAnsi } from "./result.js";
 import { getConfig, jhipsterCommand, jhipsterCommandForVersion } from "./config.js";
 
 export interface RunResult {
@@ -23,6 +27,8 @@ export interface RunOptions {
   onData?: (chunk: string, stream: "stdout" | "stderr") => void;
   /** Run a specific generator version via npx, overriding the global/pinned binary (used by the upgrade preview). */
   generatorVersion?: string;
+  /** Allow --help, -h, --version and -V, which print text and generate nothing (only run_jhipster, where asking makes sense). */
+  allowInfoFlags?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
@@ -39,13 +45,30 @@ export async function assertDirectoryExists(dir: string): Promise<void> {
   }
 }
 
+const INFO_FLAGS = new Set(["--help", "-h", "--version", "-V"]);
+
+/**
+ * Throw when the args ask JHipster for its usage or version. JHipster then prints it, generates nothing and exits 0,
+ * so a generating tool would report success without writing anything.
+ */
+export function assertNoInfoFlags(args: readonly string[], source = "extraArgs"): void {
+  const flag = args.find((a) => INFO_FLAGS.has(a));
+  if (flag) {
+    throw new Error(`Nothing was generated. ${flag} only prints JHipster's ${flag === "--help" || flag === "-h" ? "usage" : "version"}, so leave it out of ${source}.`);
+  }
+}
+
 export async function runJhipster(opts: RunOptions): Promise<RunResult> {
+  const cfg = getConfig();
+  if (!opts.allowInfoFlags) {
+    assertNoInfoFlags(opts.args);
+    assertNoInfoFlags(cfg.defaultArgs, "JHIPSTER_MCP_DEFAULT_ARGS");
+  }
   await assertDirectoryExists(opts.cwd);
 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBuffer = opts.maxBufferBytes ?? DEFAULT_MAX_BUFFER;
 
-  const cfg = getConfig();
   const { command, prefixArgs } = opts.generatorVersion
     ? jhipsterCommandForVersion(opts.generatorVersion)
     : jhipsterCommand(cfg);
@@ -124,10 +147,92 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
   });
 }
 
-export function formatRunResult(r: RunResult): string {
-  const head = `$ ${r.command}\n(exit ${r.exitCode})`;
-  const sections: string[] = [head];
-  if (r.stdout.trim()) sections.push(`--- stdout ---\n${r.stdout.trimEnd()}`);
-  if (r.stderr.trim()) sections.push(`--- stderr ---\n${r.stderr.trimEnd()}`);
+// The banner, per-file lines (counted in the change summary) and stack traces are most of JHipster's output
+const BANNER = /[█╗╔╚╝═║]/;
+const FILE_ACTION = /^\s*(create|force|identical|skip|remove|delete|add|rename)\s+\S/;
+const STACK_FRAME = /^\s+at\s/;
+const HEAD_LINES = 10;
+const TAIL_LINES = 40;
+
+/**
+ * Generator output without the noise, and at most HEAD_LINES + TAIL_LINES lines. Lines in `omit` (already shown
+ * elsewhere in the result) are left out too. `condensed` is true when anything was dropped that the result doesn't
+ * show elsewhere.
+ */
+export function condenseOutput(text: string, omit: ReadonlySet<string> = new Set()): { text: string; condensed: boolean } {
+  let condensed = false;
+  const kept = stripAnsi(text)
+    .split("\n")
+    .filter((l) => {
+      if (l.trim() === "") return true;
+      if (omit.has(l.trim())) return false;
+      const noise = BANNER.test(l) || FILE_ACTION.test(l) || STACK_FRAME.test(l);
+      if (noise) condensed = true;
+      return !noise;
+    })
+    .filter((l, i, lines) => l.trim() !== "" || (i > 0 && lines[i - 1]!.trim() !== ""));
+  let lines = kept;
+  if (lines.length > HEAD_LINES + TAIL_LINES) {
+    const omitted = lines.length - HEAD_LINES - TAIL_LINES;
+    lines = [...lines.slice(0, HEAD_LINES), `… ${omitted} lines omitted …`, ...lines.slice(-TAIL_LINES)];
+    condensed = true;
+  }
+  return { text: lines.join("\n").trim(), condensed };
+}
+
+// Full-output logs live in a private directory per server process, and only the newest MAX_LOGS are kept
+const MAX_LOGS = 20;
+let logDir: string | undefined;
+const logs: string[] = [];
+
+/** Write a run's full output to a log file only this user can read. Returns its path, or the reason it failed. */
+function saveFullOutput(r: RunResult): { path: string } | { error: string } {
+  try {
+    if (!logDir || !existsSync(logDir)) logDir = mkdtempSync(path.join(tmpdir(), "jhipster-mcp-logs-"));
+    const file = path.join(logDir, `${Date.now()}-${randomBytes(4).toString("hex")}.log`);
+    writeFileSync(file, `$ ${r.command}\n(exit ${r.exitCode})\n\n--- stdout ---\n${r.stdout}\n--- stderr ---\n${r.stderr}`, {
+      mode: 0o600,
+      flag: "wx",
+    });
+    logs.push(file);
+    while (logs.length > MAX_LOGS) rmSync(logs.shift()!, { force: true });
+    return { path: file };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export interface FormatRunOptions {
+  /** Leave out the banner, per-file lines and stack traces, and shorten long output (default true). */
+  condense?: boolean;
+  /** Text placed after the status line and before the command, such as the JDL that was applied. */
+  intro?: string;
+}
+
+/**
+ * The run's outcome, command and output. A full app generation prints thousands of lines, so the output is condensed
+ * unless `condense` is false, and when anything is left out, the full output goes to a log file and the text says where.
+ */
+export function formatRunResult(r: RunResult, opts: FormatRunOptions = {}): string {
+  const status = formatStatus(r);
+  const sections: string[] = [status.text];
+  if (opts.intro) sections.push(opts.intro);
+  sections.push(`$ ${r.command}\n(exit ${r.exitCode})`);
+  const omit = new Set(status.shownWarnings);
+  const condense = (text: string) =>
+    opts.condense === false ? { text: text.trimEnd(), condensed: false } : condenseOutput(text, omit);
+  const stdout = condense(r.stdout);
+  const stderr = condense(r.stderr);
+  if (stdout.text.trim()) sections.push(`--- stdout ---\n${stdout.text}`);
+  if (stderr.text.trim()) sections.push(`--- stderr ---\n${stderr.text}`);
+  if (stdout.condensed || stderr.condensed) {
+    const saved = saveFullOutput(r);
+    sections.push("path" in saved ? `Full output: ${saved.path}` : `The full output couldn't be saved to a log file (${saved.error}).`);
+  }
   return sections.join("\n\n");
+}
+
+/** The directory full-output logs are written to, once one has been written. */
+export function fullOutputLogDir(): string | undefined {
+  return logDir;
 }

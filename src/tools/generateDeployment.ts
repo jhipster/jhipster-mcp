@@ -27,7 +27,9 @@ const inputShape = {
   dockerRepositoryName: z
     .string()
     .optional()
-    .describe("Docker registry/repository prefix for the built images (e.g. 'mydockerhubuser')."),
+    .describe(
+      "Kubernetes only: registry/repository prefix for the images the manifests pull (e.g. 'mydockerhubuser'). Docker Compose runs the locally built images, so it ignores this.",
+    ),
   monitoring: z
     .enum(["no", "prometheus"])
     .optional()
@@ -35,7 +37,9 @@ const inputShape = {
   serviceDiscoveryType: z
     .enum(["eureka", "consul", "no"])
     .optional()
-    .describe("Service discovery used by the apps."),
+    .describe(
+      "Service discovery used by the apps. Set it to match their .yo-rc.json: when it's left out, JHipster 9.4 defaults the deployment to consul even if the apps use eureka.",
+    ),
   kubernetesNamespace: z
     .string()
     .optional()
