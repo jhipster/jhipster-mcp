@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import pkg from "../package.json" with { type: "json" };
 import { registerValidateJdl } from "./tools/validateJdl.js";
 import { registerCreateAppFromJdl } from "./tools/createAppFromJdl.js";

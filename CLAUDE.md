@@ -50,7 +50,7 @@ Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/app
 ## Conventions (match these)
 
 - **ESM with `.js` import extensions** in TypeScript source (e.g. `import { runJhipster } from "../jhipster.js"`). Required for Node ESM resolution; tsup/tsx honor it.
-- **Tool schemas use zod raw shapes** (a plain object of zod validators), passed as `inputSchema` to `server.registerTool(name, { title, description, inputSchema }, handler)`.
+- **Tool schemas are zod 4 objects.** Define a raw shape (a plain object of zod validators) and pass `z.object(shape)` as `inputSchema`/`outputSchema` to `server.registerTool(name, { title, description, inputSchema }, handler)`, and as `argsSchema` to `registerPrompt`. The MCP SDK is v2 (`@modelcontextprotocol/server`, and `@modelcontextprotocol/client` in tests); its raw-shape overload is deprecated.
 - **Every tool takes an absolute `workingDirectory`.** The server has no notion of a cwd. Validate it via `assertDirectoryExists` (already done inside `runJhipster`).
 - **Non-interactive always.** Pass `--force` to every generator invocation, and `--skip-git` only to `jhipster jdl` and app generation; JHipster 9.4 rejects `--skip-git` on `ci-cd`, `export-jdl`, `docker-compose` and `kubernetes` ("unknown option"). The spawn wrapper sets `CI=true` and ignores stdin, so a generator that prompts fails at once (with a hint to pass the answer as an option) instead of waiting for the timeout. Never run `jhipster` interactively.
 - **Spawn with `shell: false`** — no shell. Validate any user-influenced args (see `run_jhipster`'s allowlist + `ARG_PATTERN`).
