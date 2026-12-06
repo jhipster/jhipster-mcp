@@ -46,7 +46,7 @@ Application config to use:
 ${packageName ? `- packageName ${packageName}\n` : ""}- entities *
 
 Entities to model: ${entities}
-- Turn that into well-typed JDL entities. Pick reasonable field types and validations (e.g. \`required\`, \`maxlength\`) and add relationships where the domain implies them.
+- Where it names fields, types, validations or relationships, use exactly those and add nothing. Only where it leaves them out (for example a bare list of names or a plain-English description), pick reasonable field types and validations (e.g. \`required\`, \`maxlength\`) and add the relationships the domain implies.
 - For full CRUD, append these option lines so every entity gets pagination, a service layer, and DTOs:
   - \`paginate * with pagination\`
   - \`service * with serviceClass\`

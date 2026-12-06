@@ -20,6 +20,9 @@ export interface FakeJhipster {
  *   - with FAKE_JHIPSTER_STDERR_FLOOD, writes to stderr until it's killed
  *   - with FAKE_JHIPSTER_FAIL_ON=<subcommand>, exits 1 for that subcommand only
  *   - with FAKE_JHIPSTER_JSON_ONLY_WRITE, writes files as FAKE_JHIPSTER_WRITE does, but only on a --json-only run
+ *   - with FAKE_JHIPSTER_EXPORT_FROM, export-jdl writes that file (relative to cwd) as the JDL
+ *   - exits with FAKE_JHIPSTER_JDL_EXIT instead for the jdl command, when it's set
+ *   - exits with FAKE_JHIPSTER_EXPORT_EXIT instead for export-jdl (after writing the file), when it's set
  */
 export async function installFakeJhipster(): Promise<FakeJhipster> {
   const binDir = await mkdtemp(path.join(tmpdir(), "fake-jhipster-"));
@@ -66,7 +69,10 @@ if (process.env.FAKE_JHIPSTER_STDERR_FLOOD) {
 
 // export-jdl <file>: write a JDL file so the upgrade preview can regenerate from it.
 if (args[0] === "export-jdl" && args[1]) {
-  fs.writeFileSync(path.resolve(process.cwd(), args[1]), process.env.FAKE_JHIPSTER_EXPORT_JDL || "application {}\\n");
+  const exported = process.env.FAKE_JHIPSTER_EXPORT_FROM
+    ? fs.readFileSync(path.resolve(process.cwd(), process.env.FAKE_JHIPSTER_EXPORT_FROM), "utf8")
+    : process.env.FAKE_JHIPSTER_EXPORT_JDL || "application {}\\n";
+  fs.writeFileSync(path.resolve(process.cwd(), args[1]), exported);
 }
 // FAKE_JHIPSTER_JSON_ONLY_WRITE: like FAKE_JHIPSTER_WRITE, but only for a --json-only run
 if (process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE && args.includes("--json-only")) {
@@ -96,6 +102,12 @@ if (process.env.FAKE_JHIPSTER_STDERR) {
   process.stderr.write(process.env.FAKE_JHIPSTER_STDERR);
 }
 if (process.env.FAKE_JHIPSTER_FAIL_ON === args[0]) process.exit(1);
+if (args[0] === "export-jdl" && process.env.FAKE_JHIPSTER_EXPORT_EXIT) {
+  process.exit(parseInt(process.env.FAKE_JHIPSTER_EXPORT_EXIT, 10));
+}
+if (args[0] === "jdl" && process.env.FAKE_JHIPSTER_JDL_EXIT) {
+  process.exit(parseInt(process.env.FAKE_JHIPSTER_JDL_EXIT, 10));
+}
 process.exit(parseInt(process.env.FAKE_JHIPSTER_EXIT || "0", 10));
 `;
   await writeFile(binPath, script, "utf8");

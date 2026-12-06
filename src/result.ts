@@ -14,8 +14,10 @@ export interface StructuredRunResult {
   dryRun: boolean;
   /** Entity names declared in the applied JDL (empty when not applicable). */
   entities: string[];
-  /** Files the generator reported touching, parsed from its output. */
+  /** Files the generator reported touching, at most MAX_FILES_LISTED, with overwrites and conflicts first. */
   filesChanged: FileChange[];
+  /** How many files had each action ("create", "force", "conflict", ...), counting every file. */
+  fileCounts: Record<string, number>;
   /** Warning lines surfaced by the generator. */
   warnings: string[];
   /** Absolute path to a pre-generation backup of the project, when one was taken. */
@@ -32,6 +34,7 @@ export const structuredOutputShape = {
   dryRun: z.boolean(),
   entities: z.array(z.string()),
   filesChanged: z.array(z.object({ action: z.string(), path: z.string() })),
+  fileCounts: z.record(z.string(), z.number()),
   warnings: z.array(z.string()),
   backupPath: z.string().optional(),
 };
@@ -83,11 +86,62 @@ export function parseWarnings(output: string): string[] {
   const seen = new Set<string>();
   for (const raw of stripAnsi(output).split("\n")) {
     const line = raw.trim();
-    if (line.length > 0 && /\bwarn(ing)?\b/i.test(line)) {
+    if (line.length > 0 && /\bwarn(ing)?\b/i.test(line) && !FILE_LINE.test(line)) {
       seen.add(line.slice(0, 300));
     }
   }
   return [...seen];
+}
+
+// Warnings that send agents the wrong way, with what to do instead
+const WARNING_NOTES: Array<[RegExp, string]> = [
+  [
+    /paginate option is deprecated/,
+    " (Try pagination. If the JDL parser rejects it with \"invalid token\", as JHipster 9.4's does, keep paginate.)",
+  ],
+  [
+    /definitions as it is using a built-in Entity/,
+    " (Nothing to fix: JHipster only skips adding a back-reference to the built-in entity. The entity and its relationship are generated.)",
+  ],
+];
+const MAX_WARNINGS_SHOWN = 10;
+
+/**
+ * The first line of a tool result: the outcome, the change summary and the warnings, so they're seen even when the
+ * rest is skimmed. `shownWarnings` are the warning lines listed, which the output below can leave out.
+ */
+export function formatStatus(r: { exitCode: number; stdout: string; stderr: string }): {
+  text: string;
+  shownWarnings: string[];
+} {
+  const combined = `${r.stdout}\n${r.stderr}`;
+  const outcome = `${r.exitCode === 0 ? "Succeeded" : "Failed"} (exit ${r.exitCode}). ${summarizeChanges(parseFileChanges(combined))}`;
+  const warnings = parseWarnings(combined);
+  if (warnings.length === 0) return { text: outcome, shownWarnings: [] };
+  const shown = warnings.slice(0, MAX_WARNINGS_SHOWN);
+  const more = warnings.length - shown.length;
+  const list = shown.map((w) => `- ${w}${WARNING_NOTES.find(([re]) => re.test(w))?.[1] ?? ""}`);
+  if (more > 0) list.push(`- and ${more} more`);
+  return {
+    text: `${outcome} ${warnings.length} warning${warnings.length === 1 ? "" : "s"}:\n${list.join("\n")}`,
+    shownWarnings: shown,
+  };
+}
+
+// A new app creates hundreds of files; listing them all costs an agent thousands of tokens and tells it little
+const MAX_FILES_LISTED = 50;
+const ROUTINE = new Set(["create", "identical"]);
+
+function listedFiles(changes: FileChange[]): FileChange[] {
+  const notable = changes.filter((c) => !ROUTINE.has(c.action));
+  const routine = changes.filter((c) => ROUTINE.has(c.action));
+  return [...notable, ...routine].slice(0, MAX_FILES_LISTED);
+}
+
+function countFiles(changes: FileChange[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const c of changes) counts[c.action] = (counts[c.action] ?? 0) + 1;
+  return counts;
 }
 
 /** Build the structured result from a raw run result plus optional context. */
@@ -96,13 +150,15 @@ export function toStructuredResult(
   opts: { jdl?: string; dryRun?: boolean; backupPath?: string } = {},
 ): StructuredRunResult {
   const combined = `${r.stdout}\n${r.stderr}`;
+  const changes = parseFileChanges(combined);
   const result: StructuredRunResult = {
     command: r.command,
     exitCode: r.exitCode,
     success: r.exitCode === 0,
     dryRun: opts.dryRun ?? false,
     entities: opts.jdl ? extractEntities(opts.jdl) : [],
-    filesChanged: parseFileChanges(combined),
+    filesChanged: listedFiles(changes),
+    fileCounts: countFiles(changes),
     warnings: parseWarnings(combined),
   };
   if (opts.backupPath) result.backupPath = opts.backupPath;

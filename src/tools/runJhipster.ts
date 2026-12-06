@@ -88,13 +88,14 @@ export function registerRunJhipster(server: McpServer): void {
       const fullArgs = [subcommand, ...args];
       if (!fullArgs.includes("--force")) fullArgs.push("--force");
       const result = await runJhipster({
+        allowInfoFlags: true,
         cwd: workingDirectory,
         args: fullArgs,
         onData: makeProgressReporter(extra),
       });
       return {
         isError: result.exitCode !== 0,
-        content: [{ type: "text", text: formatRunResult(result) }],
+        content: [{ type: "text", text: formatRunResult(result, { condense: subcommand !== "info" }) }],
         structuredContent: toStructuredResult(result),
       };
     },
