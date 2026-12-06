@@ -67,6 +67,11 @@ describe("project_commands tool", () => {
       const cmds = sc.commands.map((c) => c.command);
       assert.ok(cmds.includes("gradle"), "no wrapper file ⇒ bare gradle");
       assert.ok(cmds.includes("gradle -Pprod clean bootJar"));
+      assert.equal(
+        sc.commands.find((c) => c.command === "gradle test integrationTest")?.category,
+        "test",
+        "the test command runs integration tests too",
+      );
       assert.ok(!cmds.some((c) => c.startsWith("npm")), "no client ⇒ no npm commands");
     } finally {
       await close();

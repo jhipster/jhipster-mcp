@@ -32,7 +32,7 @@ jhipster://project/entities?dir=%2FUsers%2Fme%2Fprojects%2Fshop
 
 ### How they behave
 
-- **`yo-rc`** and **`entities`** are pure filesystem reads — fast, no CLI involved. If the project isn't a JHipster app (no `.yo-rc.json` / `.jhipster`), you get a friendly note or an empty `{ "entities": {} }` rather than an error.
+- **`yo-rc`** and **`entities`** are pure filesystem reads — fast, no CLI involved. `dir` must be a single app's folder, the one that holds `.yo-rc.json`. If it isn't (a typo, or the root of a multi-app workspace), all three resources fail with a "not a JHipster project" error rather than an empty result. A real project with no entities yet returns `{ "entities": {} }`.
 - **`jdl`** runs `jhipster export-jdl` — but in an **isolated temp copy** of the project, so reading it **never writes to your project**. It's the heaviest of the three (it spawns the CLI), so the agent uses it when it needs the full model at once — e.g. before a monolith→microservices split. Entities generated before JHipster 8 don't flag their relationships to User or Authority as built in, and export-jdl would drop them, so in the temp copy the server adds `relationshipWithBuiltInEntity` to those relationships first. `preview_upgrade` does the same.
 
 ### Why this matters

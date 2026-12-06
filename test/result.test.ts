@@ -89,3 +89,21 @@ describe("toStructuredResult", () => {
     assert.equal(structured.dryRun, false);
   });
 });
+
+describe("toStructuredResult file list", () => {
+  it("lists at most 50 files, overwrites and conflicts first, and counts them all", () => {
+    const creates = Array.from({ length: 120 }, (_, i) => `   create src/File${i}.java`).join("\n");
+    const structured = toStructuredResult({
+      command: "jhipster jdl app.jdl",
+      exitCode: 0,
+      stdout: `${creates}\n   force package.json\n   conflict src/app.ts\n`,
+      stderr: "",
+    });
+    assert.equal(structured.filesChanged.length, 50);
+    assert.deepEqual(structured.filesChanged.slice(0, 2), [
+      { action: "force", path: "package.json" },
+      { action: "conflict", path: "src/app.ts" },
+    ]);
+    assert.deepEqual(structured.fileCounts, { create: 120, force: 1, conflict: 1 });
+  });
+});
