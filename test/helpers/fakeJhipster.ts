@@ -14,10 +14,12 @@ export interface FakeJhipster {
  *   - prints `[fake-jhipster] cwd=<cwd> args=<json>` to stdout
  *   - exits with code from FAKE_JHIPSTER_EXIT (default 0)
  *   - optionally writes FAKE_JHIPSTER_STDERR to stderr
- *   - rejects options JHipster 9.4 rejects (`--ci-cd=<x>`, `--skip-git` on ci-cd and export-jdl)
+ *   - rejects options JHipster 9.4 rejects (`--ci-cd=<x>`, `--skip-git` on ci-cd, export-jdl and entities)
  *   - with FAKE_JHIPSTER_PROMPT, asks that question and, when stdin closes, fails like inquirer does
  *   - with FAKE_JHIPSTER_SPLIT_UTF8, writes "█" to stdout and stderr split across two writes
  *   - with FAKE_JHIPSTER_STDERR_FLOOD, writes to stderr until it's killed
+ *   - with FAKE_JHIPSTER_FAIL_ON=<subcommand>, exits 1 for that subcommand only
+ *   - with FAKE_JHIPSTER_JSON_ONLY_WRITE, writes files as FAKE_JHIPSTER_WRITE does, but only on a --json-only run
  *   - with FAKE_JHIPSTER_EXPORT_FROM, export-jdl writes that file (relative to cwd) as the JDL
  *   - exits with FAKE_JHIPSTER_JDL_EXIT instead for the jdl command, when it's set
  *   - exits with FAKE_JHIPSTER_EXPORT_EXIT instead for export-jdl (after writing the file), when it's set
@@ -32,7 +34,7 @@ const args = process.argv.slice(2);
 
 // Reject options JHipster 9.4 rejects, with its error message
 const unknown = args.find(
-  a => a.startsWith("--ci-cd=") || (a === "--skip-git" && ["ci-cd", "export-jdl"].includes(args[0])),
+  a => a.startsWith("--ci-cd=") || (a === "--skip-git" && ["ci-cd", "export-jdl", "entities"].includes(args[0])),
 );
 if (unknown) {
   process.stderr.write("error: unknown option '" + unknown + "'\\n");
@@ -72,6 +74,12 @@ if (args[0] === "export-jdl" && args[1]) {
     : process.env.FAKE_JHIPSTER_EXPORT_JDL || "application {}\\n";
   fs.writeFileSync(path.resolve(process.cwd(), args[1]), exported);
 }
+// FAKE_JHIPSTER_JSON_ONLY_WRITE: like FAKE_JHIPSTER_WRITE, but only for a --json-only run
+if (process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE && args.includes("--json-only")) {
+  for (const [rel, content] of JSON.parse(process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE)) {
+    fs.writeFileSync(path.resolve(process.cwd(), rel), content);
+  }
+}
 // FAKE_JHIPSTER_WRITE = JSON array of [relpath, content]; written into cwd (simulates generation).
 if (process.env.FAKE_JHIPSTER_WRITE) {
   for (const [rel, content] of JSON.parse(process.env.FAKE_JHIPSTER_WRITE)) {
@@ -93,6 +101,7 @@ process.stdout.write("[fake-jhipster] " + JSON.stringify(payload) + "\\n");
 if (process.env.FAKE_JHIPSTER_STDERR) {
   process.stderr.write(process.env.FAKE_JHIPSTER_STDERR);
 }
+if (process.env.FAKE_JHIPSTER_FAIL_ON === args[0]) process.exit(1);
 if (args[0] === "export-jdl" && process.env.FAKE_JHIPSTER_EXPORT_EXIT) {
   process.exit(parseInt(process.env.FAKE_JHIPSTER_EXPORT_EXIT, 10));
 }

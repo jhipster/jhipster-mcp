@@ -66,20 +66,26 @@ export type RelationshipKind =
 
 export interface RelationshipDef {
   kind: RelationshipKind;
-  from: { entity: string; field: string; required?: boolean };
+  from: { entity: string; field: string; required?: boolean; displayField?: string };
   to: { entity: string; field?: string; required?: boolean };
 }
+
+const BUILT_IN_ENTITIES = new Set(["User", "Authority"]);
 
 export function buildRelationshipJdl(rel: RelationshipDef): string {
   assertEntityName(rel.from.entity);
   assertEntityName(rel.to.entity);
   assertFieldName(rel.from.field);
   if (rel.to.field) assertFieldName(rel.to.field);
-  const left = `${rel.from.entity}{${rel.from.field}${rel.from.required ? " required" : ""}}`;
+  if (rel.from.displayField) assertFieldName(rel.from.displayField);
+  const display = rel.from.displayField ? `(${rel.from.displayField})` : "";
+  const left = `${rel.from.entity}{${rel.from.field}${display}${rel.from.required ? " required" : ""}}`;
   const right = rel.to.field
     ? `${rel.to.entity}{${rel.to.field}${rel.to.required ? " required" : ""}}`
     : rel.to.entity;
-  return `relationship ${rel.kind} {\n  ${left} to ${right}\n}`;
+  // JHipster's own entities must be marked, or JDL reports them as undeclared
+  const builtIn = BUILT_IN_ENTITIES.has(rel.to.entity) ? " with builtInEntity" : "";
+  return `relationship ${rel.kind} {\n  ${left} to ${right}${builtIn}\n}`;
 }
 
 export interface ApplicationConfig {

@@ -37,12 +37,13 @@ src/
   progress.ts         # makeProgressReporter() — streams output as progress notes
   result.ts           # toStructuredResult() + shared outputSchema (parses generator output)
   jdl/builders.ts     # pure JDL string builders + quickLintJdl, strict name validation
+  jdl/merge.ts        # splits JDL into statements; merges the project's model into incoming JDL
   tools/*.ts          # one MCP tool per file, each exports register<Name>(server)
   resources/*.ts      # one MCP resource per file, each exports register<Name>(server)
   prompts/*.ts        # one MCP prompt per file, each exports register<Name>(server)
 ```
 
-Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/apply.ts](src/apply.ts)), which either persists the `.jdl` into `workingDirectory` and runs `jhipster jdl <file> --force --skip-git`, or (when `dryRun`) calls `runJdlIsolated()` — generate in a throwaway temp dir and discard. All five applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) share this and expose a `dryRun` flag. `validate_jdl` always isolates: local `quickLintJdl` first, then `runJdlIsolated`.
+Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/apply.ts](src/apply.ts)), which either persists the `.jdl` into `workingDirectory` and runs `jhipster jdl <file> --force --skip-git`, or (when `dryRun`) calls `runJdlIsolated()` — generate in a throwaway temp dir and discard. All five applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) share this and expose a `dryRun` flag. `validate_jdl` always isolates: local `quickLintJdl` first, then `runJdlIsolated`. When the project has entities and the JDL refers to them, `applyJdl` first merges the project's exported model in ([src/jdl/merge.ts](src/jdl/merge.ts)) and applies it in two steps (`jhipster jdl --json-only`, then `jhipster entities <touched and referenced>`), so untouched entities aren't force-regenerated; see docs/09.
 
 **Important — dry-run is isolation, not a flag.** JHipster 9.0's `--dry-run` only *printed conflicts* and still wrote files. 9.4.0's writes nothing unless the JDL has a `deployment` block; with one it fails and leaves an empty deployment folder. So a dependable no-write preview, whatever the installed version, means generating in a temp dir. `runJdlIsolated` copies the project's `.yo-rc.json` + `.jhipster/` (entity configs) into the temp dir for context, runs `jhipster jdl preview.jdl --force --skip-git --skip-install` there, then `rm`s it. Don't rely on `--dry-run` for no writes.
 

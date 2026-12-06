@@ -21,6 +21,7 @@ src/
   progress.ts         streams generator output as MCP progress notifications
   result.ts           parses generator output into the structured result + shared schema
   jdl/builders.ts     pure JDL string builders + quickLintJdl + strict name validation
+  jdl/merge.ts        splits JDL into statements; merges the project's model into incoming JDL
   tools/*.ts          one tool per file
   resources/*.ts      one resource per file
   prompts/*.ts        one prompt per file
@@ -40,10 +41,12 @@ Every invocation passes `--force`, and only `jdl` runs and app generation also p
 
 ## Applying JDL (`apply.ts`)
 
-JDL-applying tools build their JDL string, then call `applyJdl()`, which branches:
+JDL-applying tools build their JDL string, then call `applyJdl()`. First, when the project has entities and the JDL has no `application` block and changes entities, `withProjectModel()` runs `exportJdlIsolated()` and merges the project's model into the JDL with `mergeProjectModel()` ([jdl/merge.ts](../src/jdl/merge.ts)), since JHipster validates each JDL file alone and would reject references to existing entities. The merge also works out which entities the change touches. JDL that can't be split into statements is passed through unmerged, so JHipster reports the error. Then it branches:
 
 - **Persist (normal):** write the `.jdl` file into the `workingDirectory` and run `jhipster jdl <file> --force --skip-git`.
 - **Dry run / validate:** call `runJdlIsolated()` — make a temp dir, copy the project's `.yo-rc.json` + `.jhipster/` in for context, write `preview.jdl`, run `jhipster jdl preview.jdl --force --skip-git --skip-install` **there**, parse the output, and delete the temp dir.
+
+When the JDL was merged, a plain `jhipster jdl` would regenerate, with `--force`, every entity in the file. So both branches apply it in two steps instead (`runJdlFile()`): `jhipster jdl <file> --json-only` updates `.jhipster/`, the untouched entities' JSON files are restored, and `jhipster entities <names> --force` regenerates the touched entities plus the entities they reference, which JHipster 9.4 needs loaded ("could not find the entity"). `entities` rejects `--skip-git`, and with no names it would regenerate everything, so it's skipped when nothing is touched. A failure in either step restores `.jhipster/`. Projects with `incrementalChangelog: true` use the one-step run, because JHipster diffs against the entity files on disk to write incremental changelogs.
 
 Because JHipster's own `--dry-run` wrote files in 9.0 and, in 9.4.0, fails for JDL with a `deployment` block, **isolation is the dependable "no-write" preview** — see [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag). A third helper, `exportJdlIsolated()`, backs the `jhipster://project/jdl` resource the same way: it runs `export-jdl` in a temp copy so reading your model never mutates it. Before exporting, `markBuiltInRelationships()` flags relationships to User or Authority as built in when the entity file predates JHipster 8 and doesn't say so, since export-jdl drops relationships to entities it can't find. It edits only the temp copy, which is copied with symlinks resolved, so the change can't reach the project.
 
