@@ -44,7 +44,7 @@ src/
 
 Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/apply.ts](src/apply.ts)), which either persists the `.jdl` into `workingDirectory` and runs `jhipster jdl <file> --force --skip-git`, or (when `dryRun`) calls `runJdlIsolated()` — generate in a throwaway temp dir and discard. All five applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) share this and expose a `dryRun` flag. `validate_jdl` always isolates: local `quickLintJdl` first, then `runJdlIsolated`.
 
-**Important — dry-run is isolation, not a flag.** JHipster 9's `--dry-run` only *prints conflicts*; it still writes files (verified against real CLI). So a true no-write preview means generating in a temp dir. `runJdlIsolated` copies the project's `.yo-rc.json` + `.jhipster/` (entity configs) into the temp dir for context, runs `jhipster jdl preview.jdl --force --skip-git --skip-install` there, then `rm`s it. Never pass `--dry-run` expecting no writes.
+**Important — dry-run is isolation, not a flag.** JHipster 9.0's `--dry-run` only *printed conflicts* and still wrote files. 9.4.0's writes nothing unless the JDL has a `deployment` block; with one it fails and leaves an empty deployment folder. So a dependable no-write preview, whatever the installed version, means generating in a temp dir. `runJdlIsolated` copies the project's `.yo-rc.json` + `.jhipster/` (entity configs) into the temp dir for context, runs `jhipster jdl preview.jdl --force --skip-git --skip-install` there, then `rm`s it. Don't rely on `--dry-run` for no writes.
 
 ## Conventions (match these)
 
@@ -70,6 +70,7 @@ Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/app
 - Tools/resources are tested through a **real in-memory MCP client+server pair** ([test/helpers/mcp.ts](test/helpers/mcp.ts)), not by calling handlers directly.
 - The `jhipster` CLI is faked by [test/helpers/fakeJhipster.ts](test/helpers/fakeJhipster.ts): it writes a fake `jhipster` script to a temp dir, prepends it to `PATH`, and echoes `{cwd, args}` as JSON. Use `FAKE_JHIPSTER_EXIT` / `FAKE_JHIPSTER_STDERR` to simulate failures. Always `restorePath()` + `cleanup()` in a `finally`.
 - Gotcha: on macOS, `/var/folders/...` canonicalizes to `/private/var/folders/...` — compare against `fs.realpath(dir)`, not the raw temp path.
+- Changes that affect how an agent uses the server (tool descriptions, prompts, server instructions, result text) should be checked with [jhipster-mcp-evals](https://github.com/jhipster/jhipster-mcp-evals) against a build of the branch (`./run.py <eval> --server <this checkout>`), and the before/after pass rates should go in the PR.
 
 ## Gotchas
 
