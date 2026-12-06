@@ -50,6 +50,8 @@ Common picks: `--skip-install`, `--skip-client`, `--skip-server`. `--help`, `-h`
 
 When `import_jdl` refers to a project's existing entities, its JDL is applied in two steps (`jhipster jdl --json-only`, then `jhipster entities`; see [Tools](04-tools.md)), and `extraArgs` go to both. `jhipster entities` accepts fewer options than `jhipster jdl` (it rejects `--skip-client`, for example), so a flag that only `jdl` takes fails there with "unknown option". Incremental changelogs are detected from `.yo-rc.json`, not from an `--incremental-changelog` flag in `extraArgs`.
 
+When `import_jdl` refers to a project's existing entities, its JDL is applied in two steps (`jhipster jdl --json-only`, then `jhipster entities`; see [Tools](04-tools.md)), and `extraArgs` go to both. `jhipster entities` accepts fewer options than `jhipster jdl` (it rejects `--skip-client`, for example), so a flag that only `jdl` takes fails there with "unknown option". Incremental changelogs are detected from `.yo-rc.json`, not from an `--incremental-changelog` flag in `extraArgs`.
+
 ## Blueprints
 
 [Blueprints](https://www.jhipster.tech/modules/extending-and-customizing/) swap or extend parts of the generator (e.g. `kotlin`, `nodejs`, `dotnetcore`, `ionic`). `create_app_from_jdl` and `import_jdl` take a first-class **`blueprints`** array, mapped to `--blueprints`:

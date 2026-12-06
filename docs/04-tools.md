@@ -48,7 +48,7 @@ Checks JDL for errors **without modifying any project**. Runs a fast local lint 
 | Arg | Required | Notes |
 |-----|:---:|-------|
 | `jdl` | ✅ | The JDL source to validate. |
-| `workingDirectory` | | An existing project to validate *against* (its config/entities are copied into the temp dir, so entity-only JDL that references existing entities resolves). Omit for full JDL with its own `application { … }` block. |
+| `workingDirectory` | | An existing project to validate *against*. The project is copied into the temp dir and its entities are merged into the JDL, so JDL that references existing entities resolves. It must be a JHipster project (with `.yo-rc.json`) for entity-only JDL. If the project's entities can't be exported, the JDL is validated without them and the result says so. Without it, JDL that has no `application { … }` block is checked inside a throwaway application. |
 
 ### `info`
 
@@ -201,7 +201,7 @@ See [Advanced usage](08-advanced-and-customization.md#the-run_jhipster-escape-ha
 
 ## Dry run: preview without writing
 
-Pass **`dryRun: true`** to any of the five applying tools to get a true no-write preview. The server generates the change in a **throwaway temp copy** of your project (copying in `.yo-rc.json` and `.jhipster/` for faithful context), reports what *would* be produced, and discards it. Your project is never modified.
+Pass **`dryRun: true`** to any of the five applying tools to get a true no-write preview. The server generates the change in a **throwaway temp copy** of your project (copied without `node_modules`, `.git`, `.angular`, `.gradle` and build output, with symlinks resolved so nothing can write through them back into your project), reports what *would* be produced, and discards it. Your project is never modified.
 
 > ⚠️ This is **not** JHipster's `--dry-run`. JHipster 9.0's `--dry-run` still wrote files, and 9.4.0's fails for JDL with a `deployment` block, leaving an empty deployment folder behind. So this server isolates instead of relying on that flag. See [page 7](07-context-management.md#4-dry-run-is-isolation-not-a-flag).
 
