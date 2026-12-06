@@ -14,10 +14,9 @@ const inputShape = {
     .describe("JDL source to apply (entities, relationships, options, etc.)."),
   jdlFilename: z
     .string()
-    .default("changes.jdl")
-    .describe(
-      "File the JDL is saved to, relative to workingDirectory. Subfolders are allowed (e.g. jdl/changes.jdl); it must stay inside workingDirectory and end in .jdl or .jh.",
-    ),
+    .min(1)
+    .optional()
+    .describe("Save the JDL in the project under this name. Omit it to leave no file behind; the project's model is in .jhipster/."),
   dryRun: z
     .boolean()
     .default(false)

@@ -35,7 +35,7 @@ Tools are the **verbs** — the agent calls them to do work. You don't call tool
 - A relationship the JDL redefines (same entity and field on either end) replaces the project's, so changing its kind or display field doesn't add a second one.
 - `*` (or `all`) in an option means the entities the JDL declares, as it would in that file alone. When the JDL declares no entities, as with `set_option`, it means every entity in the project.
 
-The JDL file written to the project holds the merged JDL, and the result names the entities that were included and the ones that were regenerated.
+The merged JDL goes to a hidden `.jhipster-mcp-<id>.jdl` in the project that's removed after the run (or to `jdlFilename` when `import_jdl` names one). The result names the entities that were included and the ones that were regenerated, and when JHipster rejects the merged JDL it shows the JDL that ran. If the server is stopped mid-run, the hidden file can be left behind; it's safe to delete.
 
 The five JDL-applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) all accept **`dryRun: true`** — see [Dry run](#dry-run-preview-without-writing).
 
@@ -115,7 +115,7 @@ Applies arbitrary JDL to an **existing** project (entities, relationships, optio
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | An existing project. |
 | `jdl` | ✅ | JDL to apply. |
-| `jdlFilename` | | Defaults to `changes.jdl`. A path relative to `workingDirectory`; subfolders are fine (`jdl/changes.jdl`). It must stay inside `workingDirectory` and end in `.jdl` or `.jh`, and the server won't write through a symlink. |
+| `jdlFilename` | | Save the JDL in the project under this name. Omit it to leave no file behind: the project's model is in `.jhipster/`, and `jhipster export-jdl` reproduces it. |
 | `dryRun` | | Preview without writing. |
 | `backup` | | Snapshot the project before applying (see [Safe-apply](#safe-apply-backup--rollback)). |
 | `blueprints` | | Generator blueprints → `--blueprints`. Usually unnecessary after the app was created with them. See [Advanced → Blueprints](08-advanced-and-customization.md#blueprints). |
@@ -223,7 +223,7 @@ Every tool that runs `jhipster` returns machine-readable `structuredContent` alo
 
 ```jsonc
 {
-  "command": "jhipster jdl changes.jdl --force --skip-git",
+  "command": "jhipster jdl .jhipster-mcp-1a2b3c4d.jdl --force --skip-git",
   "exitCode": 0,
   "success": true,
   "dryRun": false,

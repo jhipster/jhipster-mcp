@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { writeFile, readFile, readdir, mkdtemp, rm, cp, chmod, access, constants, lstat, realpath } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { changesEntities, mergeProjectModel, splitJdl, type MergeResult } from "./jdl/merge.js";
@@ -29,8 +30,11 @@ const BUILD_FILES = ["pom.xml", "build.gradle", "build.gradle.kts", "package.jso
 export interface ApplyJdlOptions {
   workingDirectory: string;
   jdl: string;
-  /** Filename used to persist the JDL into the project (ignored on a dry run). */
-  filename: string;
+  /**
+   * Save the JDL in the project under this name (ignored on a dry run). Without it, the JDL goes to a hidden file that
+   * is removed after the run: the project's model is already in .jhipster/, and `jhipster export-jdl` reproduces it.
+   */
+  filename?: string;
   extraArgs?: string[];
   /** When true, generate in an isolated temp copy and discard it — the project is never modified. */
   dryRun?: boolean;
@@ -42,13 +46,15 @@ export interface ApplyJdlOptions {
 }
 
 export interface ApplyJdlResult extends RunResult {
-  /** Where the JDL was (or would be) written in the project. */
-  jdlPath: string;
   /** The project the JDL was applied to (or previewed against). */
   projectDir: string;
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
   backupPath?: string;
+  /** Where the JDL was saved in the project, when it was saved. */
+  jdlPath?: string;
+  /** The JDL JHipster ran, when the project's model was merged in. */
+  mergedJdl?: string;
   /** Existing entities from the project that were merged into the JDL. */
   mergedEntities: string[];
   /**
@@ -533,8 +539,9 @@ async function usesIncrementalChangelog(projectDir: string): Promise<boolean> {
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
   const warnings = await preflightJdl(opts);
-  const rel = resolveJdlFilename(opts.workingDirectory, opts.filename);
-  const jdlPath = path.join(opts.workingDirectory, rel);
+  // A named file is checked now, before anything is generated; without a name the JDL goes to a temporary file
+  const rel = opts.filename ? resolveJdlFilename(opts.workingDirectory, opts.filename) : undefined;
+  const jdlPath = rel ? path.join(opts.workingDirectory, rel) : undefined;
   const { jdl, merged: mergedEntities, touched } = await withProjectModel(opts.workingDirectory, opts.jdl);
   // Only JDL merged with the project's model needs the entities it changes picked out. An incremental changelog is
   // written by comparing with the entity files on disk, which the two-step apply has already updated.
@@ -553,44 +560,51 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
     });
     return {
       ...result,
-      jdlPath,
       projectDir: opts.workingDirectory,
       dryRun: true,
       warnings,
       mergedEntities,
+      mergedJdl: mergedEntities.length ? jdl : undefined,
       regeneratedEntities: result.regenerated,
     };
   }
 
-  await assertSafeJdlTarget(opts.workingDirectory, rel);
+  if (rel) await assertSafeJdlTarget(opts.workingDirectory, rel);
 
   // Snapshot the pristine project before writing the JDL or running --force,
   // so a bad generation is one restore away. Skipped on dry runs (no writes).
   const backupPath = opts.backup ? await backupProject(opts.workingDirectory) : undefined;
 
+  // JHipster only reads JDL files inside the project (it treats other paths as samples to download)
+  const filename = rel ?? `.jhipster-mcp-${randomUUID().slice(0, 8)}.jdl`;
+  const file = path.join(opts.workingDirectory, filename);
   try {
-    await writeFile(jdlPath, jdl, "utf8");
+    await writeFile(file, jdl, "utf8");
     const result = await runJdlFile({
       cwd: opts.workingDirectory,
-      filename: rel,
+      filename,
       extraArgs,
       regenerate,
       onData: opts.onData,
     });
     return {
       ...result,
-      jdlPath,
       projectDir: opts.workingDirectory,
+      jdlPath,
       dryRun: false,
       backupPath,
       warnings,
       mergedEntities,
+      mergedJdl: mergedEntities.length ? jdl : undefined,
       regeneratedEntities: result.regenerated,
     };
   } catch (err) {
     if (!backupPath) throw err;
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(`${message}\n${formatBackupNote(backupPath, opts.workingDirectory)}`, { cause: err });
+  } finally {
+    // A failed cleanup mustn't hide the run's result, which may already have changed the project
+    if (!jdlPath) await rm(file, { force: true }).catch(() => {});
   }
 }
 
@@ -688,9 +702,16 @@ export function formatApplyResult(
   const backup = result.backupPath ? `\n\n${formatBackupNote(result.backupPath, result.projectDir)}` : "";
 
   const merged = result.mergedEntities.length
-    ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${regenerated(result.regeneratedEntities)} ${result.dryRun ? "" : `The full JDL is in ${result.jdlPath}.`}`.trimEnd()
+    ? `\n\nIncluded the project's existing entities (${result.mergedEntities.join(", ")}) so JHipster could resolve references to them. ${regenerated(result.regeneratedEntities)} ${result.jdlPath ? `The full JDL is in ${result.jdlPath}.` : ""}`.trimEnd()
     : "";
+  // The merged JDL isn't saved, so show what JHipster parsed when it fails
+  const ran =
+    result.exitCode !== 0 && result.mergedJdl && !result.jdlPath
+      ? `\n\nThe JDL JHipster ran, with the project's model merged in:\n${result.mergedJdl}`
+      : "";
+  const temporary =
+    !result.dryRun && !result.jdlPath ? "\n\nThe JDL file in the command above was temporary and has been removed." : "";
   const warnings = result.warnings?.length ? `${result.warnings.join("\n")}\n\n` : "";
 
-  return `${warnings}${note}${formatRunResult(result, { intro })}${unknownKeyHint(jdl, result)}${merged}${backup}`;
+  return `${warnings}${note}${formatRunResult(result, { intro })}${unknownKeyHint(jdl, result)}${merged}${ran}${temporary}${backup}`;
 }

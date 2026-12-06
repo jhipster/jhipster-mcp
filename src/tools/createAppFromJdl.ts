@@ -111,6 +111,7 @@ const inputShape = {
     ),
   jdlFilename: z
     .string()
+    .min(1)
     .default("app.jdl")
     .describe(
       "File the JDL is saved to, relative to workingDirectory. Subfolders are allowed (e.g. jdl/app.jdl); it must stay inside workingDirectory and end in .jdl or .jh.",

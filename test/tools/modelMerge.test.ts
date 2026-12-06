@@ -34,11 +34,21 @@ afterEach(() => {
   delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
   delete process.env.FAKE_JHIPSTER_JSON_ONLY_WRITE;
   delete process.env.FAKE_JHIPSTER_FAIL_ON;
+  delete process.env.FAKE_JHIPSTER_ECHO_JDL;
 });
 
-/** The args of each fake jhipster run, in order. */
+/** The args of each fake jhipster run, in order, with the hidden JDL file's name shown as <jdl>. */
 function runs(text: string): string[][] {
-  return [...text.matchAll(/\[fake-jhipster\] (\{.*\})/g)].map((m) => (JSON.parse(m[1]!) as { args: string[] }).args);
+  return [...text.matchAll(/\[fake-jhipster\] (\{.*\})/g)].map((m) =>
+    (JSON.parse(m[1]!) as { args: string[] }).args.map((a) => (/^\.jhipster-mcp-\w+\.jdl$/.test(a) ? "<jdl>" : a)),
+  );
+}
+
+/** The JDL the fake jhipster was given (FAKE_JHIPSTER_ECHO_JDL). */
+function echoedJdl(text: string): string {
+  const line = /\[fake-jhipster\] jdl=(".*")/.exec(text)?.[1];
+  assert.ok(line, text);
+  return JSON.parse(line!) as string;
 }
 
 describe("JDL for existing entities", () => {
@@ -46,6 +56,7 @@ describe("JDL for existing entities", () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_ECHO_JDL = "1";
     const { client, close } = await createMcpPair(registerAddRelationship);
     try {
       await project(tmp.path);
@@ -59,7 +70,7 @@ describe("JDL for existing entities", () => {
         },
       });
       assert.equal((res as { isError?: boolean }).isError ?? false, false);
-      const jdl = await readFile(path.join(tmp.path, "relationship-Points-ManyToOne-User.jdl"), "utf8");
+      const jdl = echoedJdl(getText(res as never));
       assert.match(jdl, /@ChangelogDate\("20261203062615"\)\nentity Points \{/);
       assert.match(jdl, /paginate Points with infinite-scroll/);
       assert.match(jdl, /Points\{user\(login\)\} to User with builtInEntity/);
@@ -77,14 +88,15 @@ describe("JDL for existing entities", () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_ECHO_JDL = "1";
     const { client, close } = await createMcpPair(registerSetOption);
     try {
       await project(tmp.path);
-      await client.callTool({
+      const res = await client.callTool({
         name: "set_option",
         arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
       });
-      const jdl = await readFile(path.join(tmp.path, "option-service.jdl"), "utf8");
+      const jdl = echoedJdl(getText(res as never));
       assert.match(jdl, /entity Points \{/);
       assert.match(jdl, /service Points with serviceClass/);
     } finally {
@@ -135,7 +147,7 @@ describe("JDL for existing entities", () => {
       });
       assert.notEqual((res as { isError?: boolean }).isError, true, getText(res as never));
       assert.deepEqual(runs(getText(res as never)), [
-        ["jdl", "option-service.jdl", "--force", "--skip-git", "--json-only"],
+        ["jdl", "<jdl>", "--force", "--skip-git", "--json-only"],
         ["entities", "Weight", "--force"],
       ]);
       assert.equal(await readFile(path.join(tmp.path, ".jhipster", "Points.json"), "utf8"), JSON.stringify({ name: "Points" }));
@@ -173,6 +185,7 @@ describe("JDL for existing entities", () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
     process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_ECHO_JDL = "1";
     const { client, close } = await createMcpPair(registerImportJdl);
     try {
       await project(tmp.path);
@@ -180,8 +193,8 @@ describe("JDL for existing entities", () => {
         name: "import_jdl",
         arguments: { workingDirectory: tmp.path, jdl: "deployment {\n  deploymentType docker-compose\n}" },
       });
-      assert.deepEqual(runs(getText(res as never)), [["jdl", "changes.jdl", "--force", "--skip-git"]]);
-      assert.doesNotMatch(await readFile(path.join(tmp.path, "changes.jdl"), "utf8"), /entity Points/);
+      assert.deepEqual(runs(getText(res as never)), [["jdl", "<jdl>", "--force", "--skip-git"]]);
+      assert.doesNotMatch(echoedJdl(getText(res as never)), /entity Points/);
     } finally {
       await close();
       fake.restorePath();
@@ -202,7 +215,7 @@ describe("JDL for existing entities", () => {
         arguments: { workingDirectory: tmp.path, jdl: "entity Broken {\n  name String\n" },
       });
       assert.doesNotMatch(getText(res as never), /Unbalanced braces/);
-      assert.deepEqual(runs(getText(res as never)), [["jdl", "changes.jdl", "--force", "--skip-git"]]);
+      assert.deepEqual(runs(getText(res as never)), [["jdl", "<jdl>", "--force", "--skip-git"]]);
     } finally {
       await close();
       fake.restorePath();
@@ -298,8 +311,30 @@ describe("JDL for existing entities", () => {
         name: "set_option",
         arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
       });
-      assert.deepEqual(runs(getText(res as never)).at(-1), ["jdl", "option-service.jdl", "--force", "--skip-git"]);
+      assert.deepEqual(runs(getText(res as never)).at(-1), ["jdl", "<jdl>", "--force", "--skip-git"]);
       assert.match(getText(res as never), /incremental Liquibase changelogs/);
+    } finally {
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await tmp.cleanup();
+    }
+  });
+
+  it("shows the merged JDL when JHipster rejects it, since the file is gone", async () => {
+    const tmp = await makeTempDir();
+    const fake = await installFakeJhipster();
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = EXPORTED;
+    process.env.FAKE_JHIPSTER_FAIL_ON = "jdl";
+    const { client, close } = await createMcpPair(registerSetOption);
+    try {
+      await project(tmp.path);
+      const res = await client.callTool({
+        name: "set_option",
+        arguments: { workingDirectory: tmp.path, option: "service", value: "serviceClass", entities: ["Points"] },
+      });
+      assert.equal((res as { isError?: boolean }).isError, true);
+      assert.match(getText(res as never), /The JDL JHipster ran, with the project's model merged in:\n\/\/ The project's current model[\s\S]*entity Points \{/);
     } finally {
       await close();
       fake.restorePath();

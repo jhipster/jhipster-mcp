@@ -66,7 +66,6 @@ export function registerAddRelationship(server: McpServer): void {
       const result = await applyJdl({
         workingDirectory,
         jdl,
-        filename: `relationship-${from.entity}-${kind}-${to.entity}.jdl`,
         dryRun,
         backup,
         onData: makeProgressReporter(extra),
