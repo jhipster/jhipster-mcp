@@ -1,9 +1,8 @@
-import { writeFile, readFile, mkdtemp, rm, cp, access, constants } from "node:fs/promises";
+import { writeFile, readFile, mkdtemp, rm, cp, access, constants, lstat, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runJhipster, formatRunResult, type RunResult } from "./jhipster.js";
-import { parseFileChanges, summarizeChanges } from "./result.js";
-import { buildBlueprintsArgs } from "./jdl/builders.js";
+import { runJhipster, formatRunResult, assertNoInfoFlags, type RunResult } from "./jhipster.js";
+import { buildBlueprintsArgs, checkConfigValues, jdlDeclaresBlueprints } from "./jdl/builders.js";
 import { assertWithinRoot } from "./config.js";
 import type { OnData } from "./progress.js";
 
@@ -11,9 +10,9 @@ const BASE_ARGS = ["--force", "--skip-git"];
 
 /**
  * Project files copied into an isolated preview dir so a dry run reflects the
- * real application config + existing entities. JHipster 9's `--dry-run` only
- * prints conflicts (it still writes), so a true no-write preview means
- * generating into a throwaway copy and discarding it.
+ * real application config + existing entities. JHipster's `--dry-run` can't be
+ * relied on (9.0 still wrote files; 9.4.0 fails for JDL with a deployment), so a
+ * dependable no-write preview means generating into a throwaway copy and discarding it.
  */
 const CONTEXT_ENTRIES = [".yo-rc.json", ".jhipster"];
 
@@ -41,9 +40,53 @@ export interface ApplyJdlOptions {
 export interface ApplyJdlResult extends RunResult {
   /** Where the JDL was (or would be) written in the project. */
   jdlPath: string;
+  /** The project the JDL was applied to (or previewed against). */
+  projectDir: string;
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
   backupPath?: string;
+  /** Config values core JHipster doesn't accept, let through because a blueprint is in use. */
+  warnings?: string[];
+}
+
+/** Whether a blueprint is passed, named in extraArgs, declared in the JDL, or recorded in the project's .yo-rc.json. */
+async function usesBlueprints(opts: PreflightOptions): Promise<boolean> {
+  if ((opts.blueprints ?? []).some((b) => b.trim().length > 0)) return true;
+  if ((opts.extraArgs ?? []).some((a) => /^--blueprints?(=|$)/.test(a))) return true;
+  return jdlDeclaresBlueprints(opts.jdl) || (await projectUsesBlueprints(opts.workingDirectory));
+}
+
+/** Whether the project's .yo-rc.json records any blueprints. */
+export async function projectUsesBlueprints(dir: string): Promise<boolean> {
+  try {
+    const yoRc = JSON.parse(await readFile(path.join(dir, ".yo-rc.json"), "utf8"));
+    const blueprints = yoRc?.["generator-jhipster"]?.blueprints;
+    return Array.isArray(blueprints) && blueprints.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export interface PreflightOptions {
+  workingDirectory: string;
+  jdl: string;
+  blueprints?: string[];
+  extraArgs?: string[];
+}
+
+/**
+ * Checks that run before anything is written: no `--help` or `--version` in extraArgs, and config values core
+ * JHipster accepts. Throws when a check fails. When a blueprint is in use, config value problems come back as
+ * warnings instead, since a blueprint can add its own values.
+ */
+export async function preflightJdl(opts: PreflightOptions): Promise<string[]> {
+  assertNoInfoFlags(opts.extraArgs ?? []);
+  const issues = checkConfigValues(opts.jdl);
+  if (issues.length === 0) return [];
+  if (await usesBlueprints(opts)) {
+    return issues.map((issue) => `Warning: ${issue} Generating anyway, since a blueprint is in use and may accept it.`);
+  }
+  throw new Error(`Nothing was generated.\n${issues.join("\n")}`);
 }
 
 /**
@@ -57,6 +100,7 @@ export async function backupProject(projectDir: string): Promise<string> {
   const dest = await mkdtemp(path.join(tmpdir(), `jhipster-mcp-backup-${base}-`));
   await cp(projectDir, dest, {
     recursive: true,
+    preserveTimestamps: true,
     filter: (src) => {
       const rel = path.relative(projectDir, src);
       if (rel === "") return true; // the project root itself
@@ -147,7 +191,7 @@ export interface RegenResult {
   dir: string;
   exportResult: RunResult;
   regenResult: RunResult;
-  /** True when export-jdl produced a usable JDL to regenerate from. */
+  /** True when export-jdl exited 0 and produced a JDL to regenerate from. */
   exported: boolean;
 }
 
@@ -164,6 +208,18 @@ export async function regenerateProjectIsolated(opts: {
   onData?: OnData;
 }): Promise<RegenResult> {
   const dir = await mkdtemp(path.join(tmpdir(), "jhipster-mcp-regen-"));
+  try {
+    return await regenerateInto(dir, opts);
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+async function regenerateInto(
+  dir: string,
+  opts: { contextDir: string; generatorVersion?: string; onData?: OnData },
+): Promise<RegenResult> {
   await copyProjectContext(opts.contextDir, dir);
   const jdlFile = "upgrade-preview.jdl";
 
@@ -174,12 +230,15 @@ export async function regenerateProjectIsolated(opts: {
     onData: opts.onData,
   });
 
+  // A non-zero exit can still leave a partial file behind, so it counts as no export.
   let exported = false;
-  try {
-    await access(path.join(dir, jdlFile), constants.F_OK);
-    exported = true;
-  } catch {
-    /* nothing exported (e.g. not a JHipster project) */
+  if (exportResult.exitCode === 0) {
+    try {
+      await access(path.join(dir, jdlFile), constants.F_OK);
+      exported = true;
+    } catch {
+      /* nothing exported (e.g. not a JHipster project) */
+    }
   }
 
   let regenResult = exportResult;
@@ -195,6 +254,62 @@ export async function regenerateProjectIsolated(opts: {
   return { dir, exportResult, regenResult, exported };
 }
 
+const JDL_EXTENSION = /\.(jdl|jh)$/i;
+
+function isInside(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * Check a caller-supplied JDL file name against the project directory without
+ * touching the filesystem. The name may include subfolders, but it must stay
+ * inside `workingDirectory`, end in `.jdl` or `.jh` (any case), and not start
+ * with `-` (it is passed to `jhipster jdl` as an argument). Returns the path
+ * relative to `workingDirectory`.
+ */
+export function resolveJdlFilename(workingDirectory: string, filename: string): string {
+  const root = path.resolve(workingDirectory);
+  const target = path.resolve(root, filename);
+  if (!isInside(root, target)) {
+    throw new Error(`Invalid JDL filename "${filename}": it must be a path inside ${root}.`);
+  }
+  if (!JDL_EXTENSION.test(target)) {
+    throw new Error(`Invalid JDL filename "${filename}": it must end in .jdl or .jh.`);
+  }
+  const rel = path.relative(root, target);
+  if (rel.startsWith("-")) {
+    throw new Error(`Invalid JDL filename "${filename}": it can't start with "-".`);
+  }
+  return rel;
+}
+
+/**
+ * Refuse to write through a symlink: the JDL's folder must resolve inside the
+ * project, and the file itself, if it exists, must be a regular file.
+ */
+async function assertSafeJdlTarget(workingDirectory: string, rel: string): Promise<void> {
+  const target = path.join(workingDirectory, rel);
+  let parent: string;
+  try {
+    parent = await realpath(path.dirname(target));
+  } catch {
+    throw new Error(`Can't write the JDL to ${target}: the folder ${path.dirname(target)} doesn't exist.`);
+  }
+  const root = await realpath(workingDirectory);
+  if (parent !== root && !isInside(root, parent)) {
+    throw new Error(`Can't write the JDL to ${target}: its folder resolves outside the project (${parent}).`);
+  }
+  try {
+    const stat = await lstat(target);
+    if (!stat.isFile()) {
+      throw new Error(`Can't write the JDL to ${target}: it exists and isn't a regular file (symlinks are refused).`);
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+}
+
 /**
  * Persist the JDL and apply it via `jhipster jdl`, or (when `dryRun`) generate in
  * an isolated copy and discard it. Centralises the branching shared by every
@@ -202,6 +317,9 @@ export async function regenerateProjectIsolated(opts: {
  */
 export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   assertWithinRoot(opts.workingDirectory);
+  const warnings = await preflightJdl(opts);
+  const rel = resolveJdlFilename(opts.workingDirectory, opts.filename);
+  const jdlPath = path.join(opts.workingDirectory, rel);
   // Blueprint flags ride alongside any caller-supplied extra args.
   const extraArgs = [...buildBlueprintsArgs(opts.blueprints), ...(opts.extraArgs ?? [])];
 
@@ -212,25 +330,95 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
       extraArgs,
       onData: opts.onData,
     });
-    return {
-      ...result,
-      jdlPath: path.join(opts.workingDirectory, opts.filename),
-      dryRun: true,
-    };
+    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: true, warnings };
   }
+
+  await assertSafeJdlTarget(opts.workingDirectory, rel);
 
   // Snapshot the pristine project before writing the JDL or running --force,
   // so a bad generation is one restore away. Skipped on dry runs (no writes).
   const backupPath = opts.backup ? await backupProject(opts.workingDirectory) : undefined;
 
-  const jdlPath = path.join(opts.workingDirectory, opts.filename);
-  await writeFile(jdlPath, opts.jdl, "utf8");
-  const result = await runJhipster({
-    cwd: opts.workingDirectory,
-    args: ["jdl", opts.filename, ...BASE_ARGS, ...extraArgs],
-    onData: opts.onData,
-  });
-  return { ...result, jdlPath, dryRun: false, backupPath };
+  try {
+    await writeFile(jdlPath, opts.jdl, "utf8");
+    const result = await runJhipster({
+      cwd: opts.workingDirectory,
+      args: ["jdl", rel, ...BASE_ARGS, ...extraArgs],
+      onData: opts.onData,
+    });
+    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: false, backupPath, warnings };
+  } catch (err) {
+    if (!backupPath) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`${message}\n${formatBackupNote(backupPath, opts.workingDirectory)}`, { cause: err });
+  }
+}
+
+/** Quote a path for a POSIX shell so `$`, backticks, quotes and spaces stay literal. */
+export function shellQuote(p: string): string {
+  return `'${p.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * A copy-paste shell command that puts the project back exactly as it was in
+ * the backup: it deletes the project's top-level entries (except the folders
+ * the backup skips), copies each top-level backup entry back with modes and
+ * timestamps, then removes the backup. It uses only POSIX `find`, `rm` and
+ * `cp`, so it works on slim images without rsync. Copying the backup's children,
+ * not the backup folder itself, keeps the project folder's own mode (the backup
+ * folder is 0700 from mkdtemp).
+ */
+export function rollbackCommand(backupPath: string, projectDir: string): string {
+  const project = shellQuote(projectDir);
+  const backup = shellQuote(backupPath);
+  const keep = [...BACKUP_EXCLUDES].map((d) => `! -name ${shellQuote(d)}`).join(" ");
+  return (
+    `find ${shellQuote(`${projectDir}/.`)} ! -name . -prune ${keep} -exec rm -rf {} + && ` +
+    `find ${shellQuote(`${backupPath}/.`)} ! -name . -prune -exec cp -Rp {} ${project}/ \\; && ` +
+    `rm -rf ${backup}`
+  );
+}
+
+function formatBackupNote(backupPath: string, projectDir: string): string {
+  return (
+    `Backup taken before this run: ${backupPath}\n` +
+    `To roll back, restore it over the project (this also deletes files the run added) and remove the backup:\n` +
+    `  ${rollbackCommand(backupPath, projectDir)}`
+  );
+}
+
+// Keys people (and agents) copy from .yo-rc.json that JDL derives from other options instead
+const DERIVED_KEYS = new Map<string, string>([
+  ["packageFolder", "JHipster derives it from packageName (e.g. packageName org.jhipster.health)."],
+]);
+
+/** The bodies of the JDL's `config { ... }` blocks. */
+function configBodies(jdl: string): string[] {
+  const bodies: string[] = [];
+  const open = /\bconfig\s*\{/g;
+  let match: RegExpExecArray | null;
+  while ((match = open.exec(jdl)) !== null) {
+    let depth = 1;
+    let i = open.lastIndex;
+    for (; i < jdl.length && depth > 0; i++) {
+      if (jdl[i] === "{") depth++;
+      else if (jdl[i] === "}") depth--;
+    }
+    bodies.push(jdl.slice(open.lastIndex, depth === 0 ? i - 1 : i));
+  }
+  return bodies;
+}
+
+/**
+ * JHipster 9 rejects an unknown application config key with "Found an invalid token 'x'" (and 10 with "Unknown
+ * application option: x"), which doesn't say the key is the problem. Explain it when the key is in a config block.
+ */
+export function unknownKeyHint(jdl: string, result: RunResult): string {
+  if (result.exitCode === 0) return "";
+  const output = `${result.stdout}\n${result.stderr}`;
+  const key = /invalid token '(\w+)'/.exec(output)?.[1] ?? /Unknown application option: (\w+)/.exec(output)?.[1];
+  if (!key || !configBodies(jdl).some((body) => new RegExp(`\\b${key}\\b`).test(body))) return "";
+  return `\n\n"${key}" isn't a JDL application config option. ${DERIVED_KEYS.get(key) ?? "Remove it, or check the option names in the jhipster://docs/jdl-grammar resource."}`;
 }
 
 /**
@@ -246,17 +434,11 @@ export function formatApplyResult(
   const note = result.dryRun
     ? "Dry run — generated in an isolated copy and discarded; your project was not modified. Preview below.\n\n"
     : "";
-  const body = echoJdl
-    ? `${result.dryRun ? "Validated JDL" : "Applied JDL"}:\n${jdl}\n\n${formatRunResult(result)}`
-    : formatRunResult(result);
+  const intro = echoJdl ? `${result.dryRun ? "Validated JDL" : "Applied JDL"}:\n${jdl}` : undefined;
 
-  const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
-  const projectDir = path.dirname(result.jdlPath);
-  const backup = result.backupPath
-    ? `\n\nBackup taken before this run: ${result.backupPath}\n` +
-      `To roll back, restore it over the project and remove the backup:\n` +
-      `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
-    : "";
+  const backup = result.backupPath ? `\n\n${formatBackupNote(result.backupPath, result.projectDir)}` : "";
 
-  return `${note}${body}\n\n${summary}${backup}`;
+  const warnings = result.warnings?.length ? `${result.warnings.join("\n")}\n\n` : "";
+
+  return `${warnings}${note}${formatRunResult(result, { intro })}${unknownKeyHint(jdl, result)}${backup}`;
 }

@@ -18,6 +18,8 @@ export interface FakeJhipster {
  *   - with FAKE_JHIPSTER_PROMPT, asks that question and, when stdin closes, fails like inquirer does
  *   - with FAKE_JHIPSTER_SPLIT_UTF8, writes "█" to stdout and stderr split across two writes
  *   - with FAKE_JHIPSTER_STDERR_FLOOD, writes to stderr until it's killed
+ *   - exits with FAKE_JHIPSTER_JDL_EXIT instead for the jdl command, when it's set
+ *   - exits with FAKE_JHIPSTER_EXPORT_EXIT instead for export-jdl (after writing the file), when it's set
  */
 export async function installFakeJhipster(): Promise<FakeJhipster> {
   const binDir = await mkdtemp(path.join(tmpdir(), "fake-jhipster-"));
@@ -86,6 +88,12 @@ const payload = { cwd: process.cwd(), args };
 process.stdout.write("[fake-jhipster] " + JSON.stringify(payload) + "\\n");
 if (process.env.FAKE_JHIPSTER_STDERR) {
   process.stderr.write(process.env.FAKE_JHIPSTER_STDERR);
+}
+if (args[0] === "export-jdl" && process.env.FAKE_JHIPSTER_EXPORT_EXIT) {
+  process.exit(parseInt(process.env.FAKE_JHIPSTER_EXPORT_EXIT, 10));
+}
+if (args[0] === "jdl" && process.env.FAKE_JHIPSTER_JDL_EXIT) {
+  process.exit(parseInt(process.env.FAKE_JHIPSTER_JDL_EXIT, 10));
 }
 process.exit(parseInt(process.env.FAKE_JHIPSTER_EXIT || "0", 10));
 `;

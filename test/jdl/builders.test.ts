@@ -7,12 +7,16 @@ import {
   buildOptionJdl,
   buildRelationshipJdl,
   quickLintJdl,
+  checkConfigValues,
+  stripJdlComments,
   withTempJdlFile,
+  addImpliedDatabaseType,
   analyzeAppConfig,
   configLinesFromAnswers,
   injectConfigLines,
   buildBlueprintsArgs,
   buildDeploymentJdl,
+  deploymentJdlProblems,
 } from "../../src/jdl/builders.js";
 
 describe("buildDeploymentJdl", () => {
@@ -33,6 +37,25 @@ describe("buildDeploymentJdl", () => {
     assert.match(jdl, /kubernetesNamespace jhipster/);
     assert.match(jdl, /kubernetesServiceType Ingress/);
     assert.match(jdl, /istio true/);
+  });
+
+  it("quotes the keys JHipster's JDL types as strings, even plain words", () => {
+    const jdl = buildDeploymentJdl({
+      deploymentType: "kubernetes",
+      appsFolders: ["store"],
+      options: { dockerRepositoryName: "myuser", ingressDomain: "example.com", kubernetesNamespace: "demo" },
+    });
+    assert.match(jdl, /dockerRepositoryName "myuser"/);
+    assert.match(jdl, /ingressDomain "example\.com"/);
+    assert.match(jdl, /kubernetesNamespace demo\n/);
+  });
+
+  it("lists what JHipster's JDL would reject", () => {
+    assert.deepEqual(deploymentJdlProblems({ deploymentType: "kubernetes", appsFolders: ["store"], options: { dockerRepositoryName: "docker.io/me" } }), []);
+    const problems = deploymentJdlProblems({ deploymentType: "kubernetes", appsFolders: ["store", "my-store"], options: { dockerRepositoryName: "my_user" } });
+    assert.equal(problems.length, 2);
+    assert.match(problems[0]!, /my-store/);
+    assert.match(problems[1]!, /dockerRepositoryName .*my_user/);
   });
 
   it("rejects an invalid deploymentType, empty appsFolders, and unsafe entries", () => {
@@ -86,7 +109,28 @@ describe("analyzeAppConfig", () => {
 
   it("detects each missing key", () => {
     const a = analyzeAppConfig(`application { config { baseName a } }`);
-    assert.deepEqual(a.missing.sort(), ["authentication", "clientFramework", "database"]);
+    assert.deepEqual(a.missing.sort(), ["authentication", "clientFramework"]);
+  });
+
+  it("never asks about the database, which JHipster defaults", () => {
+    const onlyProd = `application { config { baseName a, prodDatabaseType postgresql, authenticationType jwt, clientFramework angular } }`;
+    assert.deepEqual(analyzeAppConfig(onlyProd).missing, []);
+  });
+
+  it("doesn't ask about the client for a microservice or a skipClient app", () => {
+    const ms = `application { config { baseName orders, applicationType microservice, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(ms).missing, []);
+    const noClient = `application { config { baseName api, skipClient true, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(noClient).missing, []);
+    const gateway = `application { config { baseName gw, applicationType gateway, authenticationType jwt } }`;
+    assert.deepEqual(analyzeAppConfig(gateway).missing, ["clientFramework"]);
+  });
+
+  it("only looks for keys inside the config block, ignoring comments and entity fields", () => {
+    const jdl = `application { config { baseName a // TODO pick authenticationType
+    } entities * }
+entity Pref { clientFramework String }`;
+    assert.deepEqual(analyzeAppConfig(jdl).missing.sort(), ["authentication", "clientFramework"]);
   });
 
   it("counts multiple application blocks (microservices)", () => {
@@ -95,20 +139,29 @@ describe("analyzeAppConfig", () => {
   });
 });
 
+describe("addImpliedDatabaseType", () => {
+  it("adds databaseType for a NoSQL prodDatabaseType in each config block", () => {
+    const jdl = `application { config { baseName a, prodDatabaseType mongodb } }
+application { config { baseName b, prodDatabaseType cassandra } }`;
+    const out = addImpliedDatabaseType(jdl);
+    assert.match(out, /baseName a, prodDatabaseType mongodb/);
+    assert.match(out, /config \{\n    databaseType mongodb baseName a/);
+    assert.match(out, /config \{\n    databaseType cassandra baseName b/);
+  });
+
+  it("leaves SQL, explicit databaseType, and entity fields alone", () => {
+    for (const jdl of [
+      `application { config { baseName a, prodDatabaseType postgresql } }`,
+      `application { config { baseName a, databaseType mongodb, prodDatabaseType mongodb } }`,
+      `application { config { baseName a } }
+entity E { prodDatabaseType String }`,
+    ]) {
+      assert.equal(addImpliedDatabaseType(jdl), jdl);
+    }
+  });
+});
+
 describe("configLinesFromAnswers", () => {
-  it("expands a SQL prod database to three lines", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "postgresql" }), [
-      "databaseType sql",
-      "prodDatabaseType postgresql",
-      "devDatabaseType h2Disk",
-    ]);
-  });
-
-  it("maps mongodb to a single databaseType line and 'none' to no", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "mongodb" }), ["databaseType mongodb"]);
-    assert.deepEqual(configLinesFromAnswers({ database: "none" }), ["databaseType no"]);
-  });
-
   it("maps auth and client (client 'none' → no)", () => {
     assert.deepEqual(configLinesFromAnswers({ authentication: "oauth2", clientFramework: "none" }), [
       "authenticationType oauth2",
@@ -117,7 +170,7 @@ describe("configLinesFromAnswers", () => {
   });
 
   it("ignores unknown values defensively", () => {
-    assert.deepEqual(configLinesFromAnswers({ database: "rm -rf", authentication: "bogus" }), []);
+    assert.deepEqual(configLinesFromAnswers({ authentication: "bogus", clientFramework: "rm -rf" }), []);
   });
 });
 
@@ -343,5 +396,65 @@ describe("withTempJdlFile", () => {
     });
     assert.equal(observedContent, "entity Foo {}");
     await assert.rejects(() => stat(observedPath), /ENOENT/);
+  });
+});
+
+describe("checkConfigValues", () => {
+  it("names values JHipster doesn't accept, with the choices", () => {
+    const issues = checkConfigValues(
+      "application {\n  config {\n    baseName a\n    databaseType postgresql\n    authenticationType oauth\n    clientFramework react18\n  }\n}",
+    );
+    assert.equal(issues.length, 3);
+    assert.match(issues[0]!, /^authenticationType oauth isn't a value JHipster accepts\. Use one of: jwt, oauth2, session\.$/);
+    assert.match(issues[1]!, /databaseType postgresql .* use databaseType sql and set prodDatabaseType/);
+    assert.match(issues[2]!, /clientFramework react18/);
+  });
+
+  it("accepts valid values, on one line or several, and ignores entities", () => {
+    assert.deepEqual(checkConfigValues('application { config { baseName a databaseType "mongodb" buildTool gradle } }'), []);
+    assert.deepEqual(checkConfigValues("application {\n  config {\n    clientFramework vue\n  }\n}\nentity Tool {\n  buildTool String\n}"), []);
+  });
+
+  it("accepts angularX, which JHipster rewrites to angular", () => {
+    assert.deepEqual(checkConfigValues("application { config { baseName a clientFramework angularX } }"), []);
+  });
+
+  it("ignores comments that mention a key or a config block", () => {
+    const jdl = [
+      "// config { databaseType postgresql }",
+      "application {",
+      "  config {",
+      "    baseName a",
+      "    // buildTool is maven unless you pick gradle",
+      "    /* applicationType defaults to monolith */",
+      "    // see {docs}",
+      "    buildTool gradle",
+      "  }",
+      "}",
+    ].join("\n");
+    assert.deepEqual(checkConfigValues(jdl), []);
+  });
+
+  it("checks every occurrence of a key, including one after a commented-out value", () => {
+    const issues = checkConfigValues("application { config {\n // databaseType mongodb\n // see {docs}\n databaseType postgresql } }");
+    assert.equal(issues.length, 1);
+    assert.match(issues[0]!, /^databaseType postgresql /);
+    assert.equal(checkConfigValues("application { config { buildTool maven buildTool ant } }").length, 1);
+  });
+
+  it("lets quickLintJdl pass blueprint values when the JDL or project declares a blueprint", () => {
+    const jdl = "application { config { baseName a blueprints [generator-jhipster-svelte] clientFramework svelte } }";
+    assert.equal(checkConfigValues(jdl).length, 1);
+    assert.deepEqual(quickLintJdl(jdl), []);
+    const plain = "application { config { baseName a clientFramework svelte } }";
+    assert.match(quickLintJdl(plain).join(), /clientFramework svelte/);
+    assert.deepEqual(quickLintJdl(plain, { projectUsesBlueprints: true }), []);
+  });
+});
+
+describe("stripJdlComments", () => {
+  it("blanks comments but keeps strings, pattern regexes and line breaks", () => {
+    assert.equal(stripJdlComments('a // b\nc /* d\ne */ f'), "a \nc     \n     f");
+    assert.equal(stripJdlComments('jhiPrefix "x//y" name String pattern(/^a\\/\\/*$/)'), 'jhiPrefix "x//y" name String pattern(/^a\\/\\/*$/)');
   });
 });
