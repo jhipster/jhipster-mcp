@@ -35,7 +35,7 @@ All CLI execution funnels through one `runJhipster()` function. It:
 - enforces a **timeout** (10 min default) and a **max output buffer** (8 MB), killing the child if either is exceeded,
 - turns a missing binary (`ENOENT`) into a clear "install generator-jhipster globally" message.
 
-Every invocation appends `--force --skip-git`. The server never runs `jhipster` interactively. The spawn command and arguments are resolved through `config.ts`: an unpinned setup runs the global `jhipster`, a pinned `JHIPSTER_MCP_GENERATOR_VERSION` dispatches via `npx`, and `JHIPSTER_MCP_DEFAULT_ARGS` are appended here. The sandbox root (`JHIPSTER_MCP_ROOT`) is **not** enforced in this wrapper — it's checked at the user-facing boundary (tool handlers, `applyJdl`, resource `dirOf`) so the isolated preview/export temp dirs, which live outside any root, aren't rejected.
+Every invocation appends `--force --skip-git`, except `generate_deployment`, which runs `jhipster docker-compose`/`kubernetes` with `--defaults --force`: those generators reject `--skip-git` as an unknown option, and they don't run git. The server never runs `jhipster` interactively. The spawn command and arguments are resolved through `config.ts`: an unpinned setup runs the global `jhipster`, a pinned `JHIPSTER_MCP_GENERATOR_VERSION` dispatches via `npx`, and `JHIPSTER_MCP_DEFAULT_ARGS` are appended here. The sandbox root (`JHIPSTER_MCP_ROOT`) is **not** enforced in this wrapper — it's checked at the user-facing boundary (tool handlers, `applyJdl`, resource `dirOf`) so the isolated preview/export temp dirs, which live outside any root, aren't rejected.
 
 ## Applying JDL (`apply.ts`)
 
