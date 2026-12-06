@@ -7,11 +7,11 @@ import { applyJdl, formatApplyResult, resolveJdlFilename } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import {
+  addImpliedDatabaseType,
   analyzeAppConfig,
   configLinesFromAnswers,
   injectConfigLines,
   type ElicitableConfigKey,
-  DATABASE_OPTIONS,
   AUTH_OPTIONS,
   CLIENT_OPTIONS,
 } from "../jdl/builders.js";
@@ -21,26 +21,37 @@ const ELICIT_FIELDS: Record<
   ElicitableConfigKey,
   { title: string; description: string; options: readonly string[] }
 > = {
-  database: {
-    title: "Database",
-    description: "Production database (SQL options also set H2 for dev). 'none' for no database.",
-    options: DATABASE_OPTIONS,
-  },
   authentication: { title: "Authentication", description: "Authentication mechanism.", options: AUTH_OPTIONS },
   clientFramework: { title: "Client framework", description: "Front-end framework ('none' = API only).", options: CLIENT_OPTIONS },
 };
 
+/** The JDL key and values that answer each question; the first value is JHipster's default. */
+const MISSING_KEY: Record<ElicitableConfigKey, { key: string; values: string[] }> = {
+  authentication: { key: "authenticationType", values: [...AUTH_OPTIONS] },
+  clientFramework: { key: "clientFramework", values: CLIENT_OPTIONS.map((v) => (v === "none" ? "no" : v)) },
+};
+
+/** Cancel message listing valid config lines to add, with the alternatives in a separate sentence. */
+function cancelMessage(missing: ElicitableConfigKey[]): string {
+  const lines = missing.map((k) => `  ${MISSING_KEY[k].key} ${MISSING_KEY[k].values[0]}`);
+  const others = missing.map((k) => {
+    const alts = MISSING_KEY[k].values.slice(1);
+    return `${MISSING_KEY[k].key} also accepts ${alts.slice(0, -1).join(", ")} or ${alts.at(-1)}`;
+  });
+  return `Cancelled, so no application was generated. To skip the question, add these lines to the JDL's config block and run it again:\n${lines.join("\n")}\n${others.join("; ")}.`;
+}
+
 /**
- * When the app config omits database/auth/client and the client supports
+ * When the app config omits authentication or client framework and the client supports
  * elicitation, ask the user to fill them in. Returns the (possibly augmented)
- * JDL, or `{ cancelled: true }` if the user cancelled. Degrades silently to the
+ * JDL, or `{ cancelled: true, missing }` if the user cancelled. Degrades silently to the
  * original JDL when elicitation is unsupported, declined, or errors — so
  * automated hosts keep working exactly as before.
  */
 async function elicitMissingConfig(
   server: McpServer,
   jdl: string,
-): Promise<{ jdl: string } | { cancelled: true }> {
+): Promise<{ jdl: string } | { cancelled: true; missing: ElicitableConfigKey[] }> {
   const { appBlockCount, hasConfigBlock, missing } = analyzeAppConfig(jdl);
   // Only act on a single-application JDL with a config block and real gaps.
   if (appBlockCount !== 1 || !hasConfigBlock || missing.length === 0) return { jdl };
@@ -57,7 +68,7 @@ async function elicitMissingConfig(
       message: `This JDL's application config doesn't specify ${missing.join(", ")}. Pick values to set them, or decline to let JHipster use its defaults.`,
       requestedSchema: { type: "object", properties },
     });
-    if (res.action === "cancel") return { cancelled: true };
+    if (res.action === "cancel") return { cancelled: true, missing };
     if (res.action === "accept" && res.content) {
       const answers = res.content as Partial<Record<ElicitableConfigKey, string>>;
       return { jdl: injectConfigLines(jdl, configLinesFromAnswers(answers)) };
@@ -141,18 +152,13 @@ export function registerCreateAppFromJdl(server: McpServer): void {
         };
       }
 
-      // Ask the user for any unspecified database/auth/client before a real
-      // generation (skipped on a dry run, which is a quick throwaway preview).
-      let finalJdl = jdl;
+      let finalJdl = addImpliedDatabaseType(jdl);
+      // Ask the user for any unspecified auth/client before a real generation
+      // (skipped on a dry run, which is a quick throwaway preview).
       if (!dryRun) {
-        const elicited = await elicitMissingConfig(server, jdl);
+        const elicited = await elicitMissingConfig(server, finalJdl);
         if ("cancelled" in elicited) {
-          return {
-            isError: true,
-            content: [
-              { type: "text", text: "Cancelled — no application was generated. Re-run with the config you want in the JDL." },
-            ],
-          };
+          return { isError: true, content: [{ type: "text", text: cancelMessage(elicited.missing) }] };
         }
         finalJdl = elicited.jdl;
       }

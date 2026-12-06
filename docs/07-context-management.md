@@ -73,13 +73,13 @@ If a guard fails, you get a plain error message and **nothing is generated** —
 
 ## 7. Elicitation: asking instead of guessing
 
-Sometimes the missing context is *yours*, not the project's. When you ask to scaffold an app but the JDL leaves out a key decision — **database, authentication, or client framework** — the server doesn't silently pick a default and generate the wrong app. If your host supports **MCP elicitation**, `create_app_from_jdl` pauses and asks you to choose from a short menu, then injects your answers into the JDL before generating.
+Sometimes the missing context is *yours*, not the project's. When you ask to scaffold an app but the JDL leaves out a key decision — **authentication or client framework** — the server doesn't silently pick a default and generate the wrong app. If your host supports **MCP elicitation**, `create_app_from_jdl` pauses and asks you to choose from a short menu, then injects your answers into the JDL before generating.
 
 - **Accept** → your choices are written into the `application { config { … } }` block.
 - **Decline** → it proceeds with JHipster's built-in defaults.
 - **Cancel** → nothing is generated.
 
-It only asks for **genuinely missing** keys, only for a **single-application** JDL (microservice topologies are too ambiguous to ask one set of answers), and **never on a dry run**. If your host doesn't support elicitation, the tool behaves exactly as before — defaults apply, no interruption. This turns a one-shot generate into a quick conversation, and saves a multi-minute run that would have produced the wrong thing.
+It only asks for **genuinely missing** keys, only for a **single-application** JDL (microservice topologies are too ambiguous to ask one set of answers), and **never on a dry run**. If your host doesn't support elicitation, the tool behaves exactly as before — defaults apply, no interruption. It doesn't ask about the client framework for a microservice or a `skipClient true` app, where JHipster's default is `no`. It doesn't ask about the database either: JHipster defaults to SQL with PostgreSQL, and a JDL that sets only a SQL `prodDatabaseType` is a complete answer. A NoSQL `prodDatabaseType` (`mongodb`, `cassandra`, `couchbase`, `neo4j`) with no `databaseType` gets the matching `databaseType` line added, because JHipster would otherwise fall back to `sql` and fail. If you cancel, the tool lists the config lines to add, so an agent can rerun without asking again. This turns a one-shot generate into a quick conversation, and saves a multi-minute run that would have produced the wrong thing.
 
 ## Putting it together
 
