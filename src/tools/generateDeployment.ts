@@ -7,7 +7,7 @@ import { runJhipster, formatRunResult } from "../jhipster.js";
 import { parseFileChanges, summarizeChanges } from "../result.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
-import { buildDeploymentJdl, deploymentJdlProblems, type DeploymentConfig } from "../jdl/builders.js";
+import { assertDeploymentConfig, buildDeploymentJdl, deploymentJdlProblems, type DeploymentConfig } from "../jdl/builders.js";
 
 const DISCOVERY_TYPES = new Set(["eureka", "consul", "no"]);
 
@@ -155,7 +155,7 @@ export function registerGenerateDeployment(server: McpServer): void {
         if (v !== undefined) options[k] = v;
       }
       // Validates the folder names and values before any of them is used in a path
-      buildDeploymentJdl({ deploymentType, appsFolders, options });
+      assertDeploymentConfig({ deploymentType, appsFolders, options });
 
       const parent = path.dirname(workingDirectory);
       const notes: string[] = [];

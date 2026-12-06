@@ -34,6 +34,64 @@ function assertFieldName(name: string): void {
   }
 }
 
+// JHipster's JDL reader deletes everything from // to the end of a line, even inside strings and patterns,
+// and its strings have no escapes, so every value written into JDL is checked against both.
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+/** A JDL string literal. A value with a double quote, a line break or // can't be written safely, so it's rejected. */
+function jdlString(value: string, what: string): string {
+  const problem = jdlStringProblem(value);
+  if (problem) throw new Error(`Invalid ${what}: "${value}" ${problem}`);
+  return `"${value}"`;
+}
+
+const NAME_VALUE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+/** A value JDL reads as a name (dto with mapstruct) when it is one, and as a string ("../shared") otherwise. */
+function jdlValue(value: string | number, what: string): string {
+  if (typeof value === "number") return String(value);
+  return NAME_VALUE.test(value) ? value : jdlString(value, what);
+}
+
+const NUMBER = String.raw`\(\s*-?\d+(?:\.\d+)?\s*\)`;
+const INTEGER = String.raw`\(\s*\d+\s*\)`;
+const SIMPLE_VALIDATION = String.raw`(?:required|unique|(?:min|max)${NUMBER}|(?:minlength|maxlength|minbytes|maxbytes)${INTEGER})`;
+// One or more space-separated validations, such as "required" or "required unique minlength(2)"
+const VALIDATIONS = new RegExp(String.raw`^${SIMPLE_VALIDATION}(?:\s+${SIMPLE_VALIDATION})*$`);
+// JDL reads a pattern from its first / to the last / on the line, so the regex may contain / but not a line break.
+// It can't start with * (that opens a /* comment) or contain // (the reader strips it).
+const PATTERN = /^pattern\(\/(?!\*)[^\n\r\u2028\u2029]+\/\)$/;
+
+function renderValidations(field: string, validations: string[]): string {
+  const patterns = validations.filter((v) => v.trim().startsWith("pattern("));
+  if (patterns.length > 1) {
+    throw new Error(`Field "${field}" has ${patterns.length} patterns; JDL allows one per field.`);
+  }
+  for (const v of validations) {
+    const ok = v.trim().startsWith("pattern(") ? PATTERN.test(v.trim()) && !v.includes("//") : VALIDATIONS.test(v.trim());
+    if (!ok) {
+      throw new Error(
+        `Invalid validation "${v}" on field "${field}": use required, unique, min(n), max(n), minlength(n), maxlength(n), minbytes(n), maxbytes(n) or pattern(/regex/), where the regex has no line breaks or //`,
+      );
+    }
+  }
+  return validations.map((v) => v.trim()).join(" ");
+}
+
+function assertOptionKey(key: string): void {
+  if (!OPTION_KEY.test(key)) {
+    throw new Error(`Invalid option key "${key}"`);
+  }
+}
+
+/** The JDL for an option. true is a unary option (readOnly Customer); false returns undefined, because JDL has no way to say "off". */
+function optionJdl(key: string, target: string, value: string | number | boolean | undefined, except = ""): string | undefined {
+  assertOptionKey(key);
+  if (value === false) return undefined;
+  if (value === undefined || value === true) return `${key} ${target}${except}`;
+  return `${key} ${target} with ${jdlValue(value, `value for option "${key}"`)}${except}`;
+}
+
 function assertTypeName(name: string): void {
   if (!TYPE_NAME.test(name)) {
     throw new Error(`Invalid type "${name}": must match /^[A-Za-z][A-Za-z0-9]*$/`);
@@ -46,13 +104,14 @@ export function buildEntityJdl(entity: EntityDef): string {
   for (const f of entity.fields ?? []) {
     assertFieldName(f.name);
     assertTypeName(f.type);
-    const validations = (f.validations ?? []).join(" ");
+    const validations = renderValidations(f.name, f.validations ?? []);
     lines.push(`  ${f.name} ${f.type}${validations ? ` ${validations}` : ""}`);
   }
   lines.push("}");
   if (entity.options) {
     for (const [key, value] of Object.entries(entity.options)) {
-      lines.push(`${key} ${entity.name} with ${String(value)}`);
+      const line = optionJdl(key, entity.name, value);
+      if (line) lines.push(line);
     }
   }
   return lines.join("\n");
@@ -116,9 +175,10 @@ export function buildApplicationJdl(cfg: ApplicationConfig): string {
   const lines: string[] = ["application {", "  config {"];
   for (const [key, value] of Object.entries(cfg)) {
     if (value === undefined) continue;
+    if (!OPTION_KEY.test(key)) throw new Error(`Invalid application config key "${key}"`);
     const rendered =
       typeof value === "string" && !/^[A-Za-z0-9_.-]+$/.test(value)
-        ? JSON.stringify(value)
+        ? jdlString(value, `value for config key "${key}"`)
         : String(value);
     lines.push(`    ${key} ${rendered}`);
   }
@@ -136,9 +196,7 @@ export interface OptionEntry {
 const OPTION_KEY = /^[a-zA-Z][a-zA-Z0-9]*$/;
 
 export function buildOptionJdl(opt: OptionEntry): string {
-  if (!OPTION_KEY.test(opt.option)) {
-    throw new Error(`Invalid option key "${opt.option}"`);
-  }
+  assertOptionKey(opt.option);
   const target =
     !opt.entities || opt.entities.length === 0 || opt.entities.includes("*")
       ? "*"
@@ -153,10 +211,11 @@ export function buildOptionJdl(opt: OptionEntry): string {
           return e;
         }).join(", ")}`
       : "";
-  if (opt.value === undefined) {
-    return `${opt.option} ${target}${except}`;
+  const line = optionJdl(opt.option, target, opt.value, except);
+  if (!line) {
+    throw new Error(`Option "${opt.option}" can't be false: JDL turns an option on by naming it, so leave it out instead.`);
   }
-  return `${opt.option} ${target} with ${String(opt.value)}${except}`;
+  return line;
 }
 
 /**
@@ -390,17 +449,17 @@ export interface DeploymentConfig {
 
 const DEPLOYMENT_TYPES = new Set(["docker-compose", "kubernetes"]);
 const APP_FOLDER = /^[A-Za-z0-9._-]+$/; // folder name / simple relative segment
-const SAFE_VALUE = /^[A-Za-z0-9_./@-]+$/; // unquoted JDL token; else JSON-quoted
-
+const SAFE_VALUE = /^[A-Za-z0-9_./@-]+$/;
 // Deployment keys the JDL grammar types as STRING, which must be quoted even when the value is a plain word
 const JDL_STRING_KEYS = new Set(["directoryPath", "dockerRepositoryName", "dockerPushCommand", "ingressDomain", "kubernetesStorageClassName", "adminPassword"]);
 // Patterns JHipster's JDL validator applies to deployment values (lib/jdl/core/parsing/validator.ts)
 const JDL_APPS_FOLDER = /^[A-Za-z]\w*$/;
 const JDL_REPO_NAME = /^((?:https?:\/\/)?(?:[\w-]+\.)+[\w-]+(?:[:/?#][\w\-._~:/?#[\]@!$&'()*+,;=]*)?|[a-zA-Z0-9]+)$/;
 
-function renderDeploymentValue(key: string, value: string | number | boolean): string {
-  if (typeof value === "string" && (JDL_STRING_KEYS.has(key) || !SAFE_VALUE.test(value))) return JSON.stringify(value);
-  return String(value);
+/** Why JDL can't hold this string, or undefined when it can. */
+function jdlStringProblem(value: string): string | undefined {
+  if (value.includes('"') || LINE_BREAK.test(value) || value.includes("//")) return "can't contain double quotes, line breaks or //";
+  return undefined;
 }
 
 /**
@@ -419,15 +478,19 @@ export function deploymentJdlProblems(cfg: DeploymentConfig): string[] {
       problems.push(`${key} must be a domain or URL, or only letters and digits (${value})`);
     }
   }
+  for (const [key, value] of Object.entries(cfg.options ?? {})) {
+    const problem = JDL_STRING_KEYS.has(key) && typeof value === "string" ? jdlStringProblem(value) : undefined;
+    if (problem && !problems.some((p) => p.startsWith(`${key} `))) problems.push(`${key} ${problem} (${value})`);
+  }
   return problems;
 }
 
 /**
- * Build a `deployment { ... }` JDL block (the declarative, non-interactive way to
- * generate docker-compose / kubernetes config via `jhipster jdl`). Validates the
- * type, app-folder names, and every option value so nothing can smuggle in JDL.
+ * Checks the deployment type, app folders, option keys and every value that isn't a JDL string, so none of them
+ * can smuggle in JDL or a path. Values JDL types as strings are checked only when the block is built, because
+ * JHipster's deployment generators accept them as they are.
  */
-export function buildDeploymentJdl(cfg: DeploymentConfig): string {
+export function assertDeploymentConfig(cfg: DeploymentConfig): void {
   if (!DEPLOYMENT_TYPES.has(cfg.deploymentType)) {
     throw new Error(`Invalid deploymentType "${cfg.deploymentType}": expected docker-compose or kubernetes`);
   }
@@ -439,6 +502,25 @@ export function buildDeploymentJdl(cfg: DeploymentConfig): string {
       throw new Error(`Invalid appsFolders entry "${app}": expected a folder name like "store".`);
     }
   }
+  for (const [key, value] of Object.entries(cfg.options ?? {})) {
+    if (value === undefined) continue;
+    if (!OPTION_KEY.test(key)) throw new Error(`Invalid deployment option key "${key}"`);
+    if (JDL_STRING_KEYS.has(key) && !Array.isArray(value)) continue;
+    for (const v of Array.isArray(value) ? value : [value]) {
+      if (typeof v === "string" && (!SAFE_VALUE.test(v) || v.includes("//"))) {
+        throw new Error(`Invalid value for deployment option "${key}": "${v}"`);
+      }
+    }
+  }
+}
+
+/**
+ * Build a `deployment { ... }` JDL block (the declarative, non-interactive way to
+ * generate docker-compose / kubernetes config via `jhipster jdl`). Validates the
+ * type, app-folder names, and every option value so nothing can smuggle in JDL.
+ */
+export function buildDeploymentJdl(cfg: DeploymentConfig): string {
+  assertDeploymentConfig(cfg);
   const lines = [
     "deployment {",
     `  deploymentType ${cfg.deploymentType}`,
@@ -446,14 +528,12 @@ export function buildDeploymentJdl(cfg: DeploymentConfig): string {
   ];
   for (const [key, value] of Object.entries(cfg.options ?? {})) {
     if (value === undefined) continue;
-    if (!OPTION_KEY.test(key)) throw new Error(`Invalid deployment option key "${key}"`);
     if (Array.isArray(value)) {
-      for (const v of value) {
-        if (!SAFE_VALUE.test(String(v))) throw new Error(`Invalid value in "${key}": ${v}`);
-      }
       lines.push(`  ${key} [${value.join(", ")}]`);
+    } else if (JDL_STRING_KEYS.has(key)) {
+      lines.push(`  ${key} ${jdlString(String(value), `value for deployment option "${key}"`)}`);
     } else {
-      lines.push(`  ${key} ${renderDeploymentValue(key, value)}`);
+      lines.push(`  ${key} ${String(value)}`);
     }
   }
   lines.push("}");

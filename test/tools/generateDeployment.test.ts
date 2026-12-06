@@ -168,6 +168,15 @@ describe("generate_deployment tool", () => {
       assert.match(text, /No deployment \{ … \} block is shown, because JHipster's JDL wouldn't accept it: appsFolders names .* \(my-store\); dockerRepositoryName .* \(my-user\)\./);
     }));
 
+  it("deploys a registry URL, which JDL can't hold because it reads // as a comment", () =>
+    withDeployment(async ({ app, call }) => {
+      await app("store", microservice("store"));
+      const { res, text, yoRc } = await call({ deploymentType: "kubernetes", appsFolders: ["store"], dockerRepositoryName: "https://registry.example.com/me" });
+      assert.equal(res.isError ?? false, false, text);
+      assert.equal(yoRc?.dockerRepositoryName, "https://registry.example.com/me");
+      assert.match(text, /No deployment \{ … \} block is shown, because JHipster's JDL wouldn't accept it: dockerRepositoryName can't contain double quotes, line breaks or \/\//);
+    }));
+
   it("names app folders it can't find, without running JHipster", () =>
     withDeployment(async ({ app, call }) => {
       await app("store", microservice("store"));

@@ -15,6 +15,7 @@ import {
   configLinesFromAnswers,
   injectConfigLines,
   buildBlueprintsArgs,
+  assertDeploymentConfig,
   buildDeploymentJdl,
   deploymentJdlProblems,
 } from "../../src/jdl/builders.js";
@@ -56,6 +57,36 @@ describe("buildDeploymentJdl", () => {
     assert.equal(problems.length, 2);
     assert.match(problems[0]!, /my-store/);
     assert.match(problems[1]!, /dockerRepositoryName .*my_user/);
+  });
+
+  it("rejects deployment values that could inject JDL", () => {
+    assert.match(
+      buildDeploymentJdl({ deploymentType: "kubernetes", appsFolders: ["store"], options: { dockerPushCommand: "docker push" } }),
+      /dockerPushCommand "docker push"/,
+    );
+    assert.throws(
+      () => buildDeploymentJdl({ deploymentType: "kubernetes", appsFolders: ["store"], options: { kubernetesNamespace: "a }\nentity Evil {" } }),
+      /Invalid value for deployment option "kubernetesNamespace"/,
+    );
+    assert.throws(
+      () => buildDeploymentJdl({ deploymentType: "kubernetes", appsFolders: ["store"], options: { dockerRepositoryName: 'me" }\nentity Evil { x String }\ndeployment { "' } }),
+      /can't contain double quotes/,
+    );
+    assert.throws(
+      () => buildDeploymentJdl({ deploymentType: "kubernetes", appsFolders: ["store"], options: { kubernetesNamespace: "prod//staging" } }),
+      /Invalid value for deployment option "kubernetesNamespace"/,
+    );
+  });
+
+  it("reports string values JDL can't hold, without rejecting them up front", () => {
+    const cfg = { deploymentType: "kubernetes" as const, appsFolders: ["store"], options: { dockerRepositoryName: "https://registry.example.com/me" } };
+    assert.doesNotThrow(() => assertDeploymentConfig(cfg));
+    assert.deepEqual(deploymentJdlProblems(cfg), ["dockerRepositoryName can't contain double quotes, line breaks or // (https://registry.example.com/me)"]);
+    assert.throws(() => buildDeploymentJdl(cfg), /can't contain double quotes, line breaks or \/\//);
+    assert.throws(
+      () => assertDeploymentConfig({ deploymentType: "kubernetes", appsFolders: ["store"], options: { dockerPushCommand: ["a }\nentity Evil {"] } }),
+      /Invalid value for deployment option "dockerPushCommand"/,
+    );
   });
 
   it("rejects an invalid deploymentType, empty appsFolders, and unsafe entries", () => {
@@ -223,6 +254,54 @@ describe("buildEntityJdl", () => {
     assert.match(jdl, /service Order with serviceClass/);
   });
 
+  it("renders true as a unary option and leaves false out", () => {
+    const jdl = buildEntityJdl({ name: "Order", options: { readOnly: true, skipClient: false } });
+    assert.match(jdl, /^readOnly Order$/m);
+    assert.doesNotMatch(jdl, /with true|skipClient/);
+  });
+
+  it("rejects option values and validations that could inject JDL", () => {
+    assert.throws(
+      () => buildEntityJdl({ name: "Order", options: { paginate: "pagination\nentity Evil { x String }" } }),
+      /Invalid value for option "paginate"/,
+    );
+    assert.throws(
+      () => buildEntityJdl({ name: "Order", fields: [{ name: "x", type: "String", validations: ["required }\nentity Evil { y String"] }] }),
+      /Invalid validation/,
+    );
+    const jdl = buildEntityJdl({
+      name: "Order",
+      fields: [{ name: "code", type: "String", validations: ["required", "unique", "minlength(2)", "pattern(/^[A-Z]+$/)"] }],
+    });
+    assert.match(jdl, /code String required unique minlength\(2\) pattern\(\/\^\[A-Z\]\+\$\/\)/);
+  });
+
+  it("accepts every validation form JDL does", () => {
+    const jdl = buildEntityJdl({
+      name: "Reading",
+      fields: [
+        { name: "value", type: "BigDecimal", validations: ["min(-10)", "max(99.99)"] },
+        { name: "code", type: "String", validations: ["required unique", "minlength( 2 )", "pattern(/^\\d{2}/\\d{2}$/)"] },
+      ],
+    });
+    assert.match(jdl, /value BigDecimal min\(-10\) max\(99\.99\)/);
+    assert.match(jdl, /code String required unique minlength\( 2 \) pattern\(\/\^\\d\{2\}\/\\d\{2\}\$\/\)/);
+  });
+
+  it("rejects patterns that would break out of their line or be cut by a comment", () => {
+    const bad = (validation: string) => () =>
+      buildEntityJdl({ name: "Order", fields: [{ name: "x", type: "String", validations: [validation] }] });
+    assert.throws(bad("pattern(/a/)\r}\rentity Evil { y String\r/)"), /Invalid validation/);
+    assert.throws(bad("pattern(/a\u2028b/)"), /Invalid validation/);
+    assert.throws(bad("pattern(/https?:\/\/x|a//b/)"), /Invalid validation/);
+    assert.throws(bad("pattern(/*x/)"), /Invalid validation/);
+    assert.throws(bad("min(1.5) required\nentity Evil {"), /Invalid validation/);
+    assert.throws(
+      () => buildEntityJdl({ name: "Order", fields: [{ name: "x", type: "String", validations: ["pattern(/a/)", "pattern(/b/)"] }] }),
+      /one per field/,
+    );
+  });
+
   it("rejects entity names that do not start uppercase", () => {
     assert.throws(() => buildEntityJdl({ name: "customer" }), /Invalid entity name/);
   });
@@ -295,6 +374,11 @@ describe("buildRelationshipJdl", () => {
 });
 
 describe("buildApplicationJdl", () => {
+  it("rejects config keys and values that could inject JDL", () => {
+    assert.throws(() => buildApplicationJdl({ baseName: "shop", "x }\nentity Evil { y String }\napplication { config { z": "1" }), /Invalid application config key/);
+    assert.throws(() => buildApplicationJdl({ baseName: "shop", jwtSecretKey: 'a" } }\nentity Evil { y String' }), /can't contain double quotes/);
+  });
+
   it("renders a minimal application block", () => {
     const jdl = buildApplicationJdl({
       baseName: "shop",
@@ -327,6 +411,21 @@ describe("buildApplicationJdl", () => {
 });
 
 describe("buildOptionJdl", () => {
+  it("renders a boolean option without 'with true'", () => {
+    assert.equal(buildOptionJdl({ option: "readOnly", value: true, entities: ["Order"] }), "readOnly Order");
+  });
+
+  it("quotes a value that isn't a name, and rejects one that could end the string", () => {
+    assert.equal(buildOptionJdl({ option: "clientRootFolder", value: "../shared" }), 'clientRootFolder * with "../shared"');
+    assert.equal(buildOptionJdl({ option: "paginate", value: "pagination * except Evil" }), 'paginate * with "pagination * except Evil"');
+    assert.throws(() => buildOptionJdl({ option: "paginate", value: 'x"\nentity Evil { y String }\n"' }), /can't contain double quotes/);
+    assert.throws(() => buildOptionJdl({ option: "clientRootFolder", value: "a//b" }), /\/\//);
+  });
+
+  it("rejects false, which JDL can't express", () => {
+    assert.throws(() => buildOptionJdl({ option: "readOnly", value: false, entities: ["Order"] }), /can't be false/);
+  });
+
   it("renders 'paginate * with pagination'", () => {
     assert.equal(
       buildOptionJdl({ option: "paginate", value: "pagination" }),
