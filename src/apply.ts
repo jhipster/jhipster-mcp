@@ -1,4 +1,4 @@
-import { writeFile, readFile, mkdtemp, rm, cp, access, constants, lstat, realpath } from "node:fs/promises";
+import { writeFile, readFile, readdir, mkdtemp, rm, cp, chmod, access, constants, lstat, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJhipster, formatRunResult, assertNoInfoFlags, type RunResult } from "./jhipster.js";
@@ -111,7 +111,10 @@ export async function backupProject(projectDir: string): Promise<string> {
   return dest;
 }
 
-/** Best-effort copy of the project's generator context (`.yo-rc.json`, `.jhipster/`) into `dest`. */
+/**
+ * Best-effort copy of the project's generator context (`.yo-rc.json`, `.jhipster/`) into `dest`. Symlinks are
+ * copied as the files they point to, so writing to the copy can't reach the project.
+ */
 export async function copyProjectContext(src: string, dest: string): Promise<void> {
   for (const entry of CONTEXT_ENTRIES) {
     const from = path.join(src, entry);
@@ -120,7 +123,51 @@ export async function copyProjectContext(src: string, dest: string): Promise<voi
     } catch {
       continue; // not present in this project — skip
     }
-    await cp(from, path.join(dest, entry), { recursive: true });
+    await cp(from, path.join(dest, entry), { recursive: true, dereference: true });
+  }
+}
+
+/** JHipster's built-in entities, by `otherEntityName` in lower case. */
+const BUILT_IN_ENTITIES = new Set(["user", "authority"]);
+
+/**
+ * Entities generated before JHipster 8 don't record `relationshipWithBuiltInEntity` on relationships to User or
+ * Authority, and `jhipster export-jdl` drops any relationship to an entity it can't find. Applying that JDL would
+ * delete those relationships. So in `dir`, a temp copy of the project's context, mark a relationship to User or
+ * Authority as built in when the project has no entity of that name. Other unknown targets are left for export-jdl
+ * to drop. Marking is best effort: a file it can't parse or rewrite is left as it is.
+ */
+export async function markBuiltInRelationships(dir: string): Promise<void> {
+  const entitiesDir = path.join(dir, ".jhipster");
+  const files = (await readdir(entitiesDir).catch(() => [] as string[])).filter((f) => f.endsWith(".json"));
+  const names = new Set(files.map((f) => f.slice(0, -".json".length).toLowerCase()));
+  for (const file of files) {
+    const filePath = path.join(entitiesDir, file);
+    let entity: unknown;
+    try {
+      entity = JSON.parse(await readFile(filePath, "utf8"));
+    } catch {
+      continue;
+    }
+    const relationships = (entity as { relationships?: unknown } | null)?.relationships;
+    if (!Array.isArray(relationships)) continue;
+    let changed = false;
+    for (const r of relationships as Array<Record<string, unknown> | null>) {
+      if (!r || typeof r.otherEntityName !== "string" || r.relationshipWithBuiltInEntity !== undefined) continue;
+      const target = r.otherEntityName.toLowerCase();
+      if (BUILT_IN_ENTITIES.has(target) && !names.has(target)) {
+        r.relationshipWithBuiltInEntity = true;
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    try {
+      // cp keeps the source's mode, so a read-only entity file is read-only in the copy too
+      await chmod(filePath, 0o644);
+      await writeFile(filePath, JSON.stringify(entity, null, 2), "utf8");
+    } catch {
+      /* leave the file unmarked; export-jdl then drops the relationship as before */
+    }
   }
 }
 
@@ -169,6 +216,7 @@ export async function exportJdlIsolated(contextDir: string): Promise<{ jdl: stri
   const tempDir = await mkdtemp(path.join(tmpdir(), "jhipster-mcp-export-"));
   try {
     await copyProjectContext(contextDir, tempDir);
+    await markBuiltInRelationships(tempDir);
     const outFile = "export.jdl";
     const result = await runJhipster({
       cwd: tempDir,
@@ -221,6 +269,7 @@ async function regenerateInto(
   opts: { contextDir: string; generatorVersion?: string; onData?: OnData },
 ): Promise<RegenResult> {
   await copyProjectContext(opts.contextDir, dir);
+  await markBuiltInRelationships(dir);
   const jdlFile = "upgrade-preview.jdl";
 
   const exportResult = await runJhipster({

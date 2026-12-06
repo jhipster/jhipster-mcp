@@ -18,6 +18,7 @@ export interface FakeJhipster {
  *   - with FAKE_JHIPSTER_PROMPT, asks that question and, when stdin closes, fails like inquirer does
  *   - with FAKE_JHIPSTER_SPLIT_UTF8, writes "█" to stdout and stderr split across two writes
  *   - with FAKE_JHIPSTER_STDERR_FLOOD, writes to stderr until it's killed
+ *   - with FAKE_JHIPSTER_EXPORT_FROM, export-jdl writes that file (relative to cwd) as the JDL
  *   - exits with FAKE_JHIPSTER_JDL_EXIT instead for the jdl command, when it's set
  *   - exits with FAKE_JHIPSTER_EXPORT_EXIT instead for export-jdl (after writing the file), when it's set
  */
@@ -66,7 +67,10 @@ if (process.env.FAKE_JHIPSTER_STDERR_FLOOD) {
 
 // export-jdl <file>: write a JDL file so the upgrade preview can regenerate from it.
 if (args[0] === "export-jdl" && args[1]) {
-  fs.writeFileSync(path.resolve(process.cwd(), args[1]), process.env.FAKE_JHIPSTER_EXPORT_JDL || "application {}\\n");
+  const exported = process.env.FAKE_JHIPSTER_EXPORT_FROM
+    ? fs.readFileSync(path.resolve(process.cwd(), process.env.FAKE_JHIPSTER_EXPORT_FROM), "utf8")
+    : process.env.FAKE_JHIPSTER_EXPORT_JDL || "application {}\\n";
+  fs.writeFileSync(path.resolve(process.cwd(), args[1]), exported);
 }
 // FAKE_JHIPSTER_WRITE = JSON array of [relpath, content]; written into cwd (simulates generation).
 if (process.env.FAKE_JHIPSTER_WRITE) {
