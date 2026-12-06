@@ -31,7 +31,7 @@ src/
 
 All CLI execution funnels through one `runJhipster()` function. It:
 
-- spawns `jhipster` with **`shell: false`** (no shell, so no metacharacter injection), `CI=true` and stdin ignored, so a prompt fails at once instead of waiting; when inquirer reports a closed prompt, the result says to pass the answer as an option,
+- spawns `jhipster` with **`shell: false`** via `cross-spawn` (no shell, so no metacharacter injection, while still resolving npm's `jhipster.cmd` shim on Windows), `CI=true` and stdin ignored, so a prompt fails at once instead of waiting; when inquirer reports a closed prompt, the result says to pass the answer as an option,
 - streams stdout/stderr through an `onData` hook (that's what feeds progress notifications) while buffering for the final result,
 - decodes output as UTF-8 on the stream, so a character split across chunks stays intact,
 - enforces a **timeout** (10 min default) and a **max output buffer** (8 MB, stdout and stderr together), killing the child and noting it in stderr if either is exceeded,

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import spawn from "cross-spawn";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { access, constants } from "node:fs/promises";
@@ -81,6 +81,8 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
   const allArgs = [...prefixArgs, ...opts.args, ...cfg.defaultArgs];
 
   return new Promise<RunResult>((resolve, reject) => {
+    // cross-spawn keeps shell:false semantics but resolves .cmd/.bat shims on
+    // Windows (npm installs `jhipster` as jhipster.cmd — plain spawn ENOENTs).
     const child = spawn(command, allArgs, {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env, CI: "true" },
@@ -101,8 +103,8 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
     }, timeoutMs);
 
     // Decode as UTF-8 on the stream so a character split across chunks stays intact
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
 
     /** Count the chunk against the buffer limit; on overflow, stop the child and drop the chunk. */
     const withinBuffer = (text: string): boolean => {
@@ -115,12 +117,12 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
       return false;
     };
 
-    child.stdout.on("data", (text: string) => {
+    child.stdout?.on("data", (text: string) => {
       opts.onData?.(text, "stdout");
       if (withinBuffer(text)) stdout += text;
     });
 
-    child.stderr.on("data", (text: string) => {
+    child.stderr?.on("data", (text: string) => {
       opts.onData?.(text, "stderr");
       if (withinBuffer(text)) stderr += text;
     });
