@@ -82,7 +82,7 @@ Returns `{ targetVersion, exported, added, removed, modified, summary, notes }` 
 
 ### `create_app_from_jdl`
 
-Scaffolds a **new** application: writes the JDL into the target directory and runs `jhipster jdl <file>`. The directory must be **empty** (`.git` / `.DS_Store` ignored) — it refuses to overwrite a populated dir.
+Scaffolds a **new** application: writes the JDL into the target directory and runs `jhipster jdl <file>`. The directory must be **empty** (`.git` / `.DS_Store` ignored) — it refuses to overwrite a populated dir. A missing directory is created just before a real run, so a dry run or a cancelled config prompt leaves nothing behind.
 
 | Arg | Required | Notes |
 |-----|:---:|-------|
@@ -197,7 +197,8 @@ Pass **`dryRun: true`** to any of the five applying tools to get a true no-write
 
 The four tools that modify an **existing** project — `import_jdl`, `add_entity`, `add_relationship`, `set_option` — accept an opt-in **`backup: true`**. Before the `--force` run, the server copies your project into a temp backup directory (excluding large regenerable folders: `node_modules`, `.git`, `target`, `build`, `dist`, `.gradle`), so a bad generation is one restore away.
 
-- The backup path and a one-line change summary are surfaced in the result text, with a ready-to-paste `cp -R … && rm -rf …` rollback command.
+- The backup path and a one-line change summary are surfaced in the result text, with a ready-to-paste rollback command. It puts the project back exactly as it was (contents, permissions and timestamps), deletes files the run added, then removes the backup. The excluded folders are left as they are, so run a clean build afterwards. The command uses only `find`, `rm` and `cp`, so it also works on slim images without `rsync`.
+- If the run fails to start after the backup was taken (for example, `jhipster` isn't on `PATH`), the error names the backup and includes the same rollback command.
 - The path is also in `structuredContent.backupPath`.
 - It's a **backup directory, not git** — the server never touches your repo, consistent with its no-git principle. (Resolving conflicts and committing remain yours, via your own git.)
 - Ignored on a dry run (nothing is written, so nothing needs backing up). `create_app_from_jdl` has no `backup` flag — it requires an empty directory, so there's nothing to snapshot.

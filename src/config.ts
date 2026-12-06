@@ -71,6 +71,9 @@ export function resetConfigForTest(): void {
  * out of the root is rejected without needing the path to exist yet.
  */
 export function assertWithinRoot(dir: string, cfg: ServerConfig = getConfig()): void {
+  if (!path.isAbsolute(dir)) {
+    throw new Error(`workingDirectory must be an absolute path, got: ${dir}`);
+  }
   if (!cfg.rootDir) return;
   const resolved = path.resolve(dir);
   if (resolved !== cfg.rootDir && !resolved.startsWith(cfg.rootDir + path.sep)) {

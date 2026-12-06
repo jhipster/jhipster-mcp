@@ -130,7 +130,7 @@ describe("jdlFilename", () => {
       assert.equal(res.isError ?? false, false, text);
       const backup = text.match(/Backup taken before this run: (\S+)/)![1]!;
       try {
-        assert.ok(text.includes(`cp -R "${backup}/." "${project}/"`), text);
+        assert.ok(text.includes(`find '${project}/.' ! -name . -prune`) && text.includes(`-exec cp -Rp {} '${project}'/`), text);
       } finally {
         await rm(backup, { recursive: true, force: true });
       }

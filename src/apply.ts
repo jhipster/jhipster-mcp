@@ -41,7 +41,7 @@ export interface ApplyJdlOptions {
 export interface ApplyJdlResult extends RunResult {
   /** Where the JDL was (or would be) written in the project. */
   jdlPath: string;
-  /** The project the JDL was applied to. */
+  /** The project the JDL was applied to (or previewed against). */
   projectDir: string;
   dryRun: boolean;
   /** Absolute path to the pre-generation backup, when one was taken. */
@@ -59,6 +59,7 @@ export async function backupProject(projectDir: string): Promise<string> {
   const dest = await mkdtemp(path.join(tmpdir(), `jhipster-mcp-backup-${base}-`));
   await cp(projectDir, dest, {
     recursive: true,
+    preserveTimestamps: true,
     filter: (src) => {
       const rel = path.relative(projectDir, src);
       if (rel === "") return true; // the project root itself
@@ -166,6 +167,18 @@ export async function regenerateProjectIsolated(opts: {
   onData?: OnData;
 }): Promise<RegenResult> {
   const dir = await mkdtemp(path.join(tmpdir(), "jhipster-mcp-regen-"));
+  try {
+    return await regenerateInto(dir, opts);
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+async function regenerateInto(
+  dir: string,
+  opts: { contextDir: string; generatorVersion?: string; onData?: OnData },
+): Promise<RegenResult> {
   await copyProjectContext(opts.contextDir, dir);
   const jdlFile = "upgrade-preview.jdl";
 
@@ -284,13 +297,52 @@ export async function applyJdl(opts: ApplyJdlOptions): Promise<ApplyJdlResult> {
   // so a bad generation is one restore away. Skipped on dry runs (no writes).
   const backupPath = opts.backup ? await backupProject(opts.workingDirectory) : undefined;
 
-  await writeFile(jdlPath, opts.jdl, "utf8");
-  const result = await runJhipster({
-    cwd: opts.workingDirectory,
-    args: ["jdl", rel, ...BASE_ARGS, ...extraArgs],
-    onData: opts.onData,
-  });
-  return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: false, backupPath };
+  try {
+    await writeFile(jdlPath, opts.jdl, "utf8");
+    const result = await runJhipster({
+      cwd: opts.workingDirectory,
+      args: ["jdl", rel, ...BASE_ARGS, ...extraArgs],
+      onData: opts.onData,
+    });
+    return { ...result, jdlPath, projectDir: opts.workingDirectory, dryRun: false, backupPath };
+  } catch (err) {
+    if (!backupPath) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`${message}\n${formatBackupNote(backupPath, opts.workingDirectory)}`, { cause: err });
+  }
+}
+
+/** Quote a path for a POSIX shell so `$`, backticks, quotes and spaces stay literal. */
+export function shellQuote(p: string): string {
+  return `'${p.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * A copy-paste shell command that puts the project back exactly as it was in
+ * the backup: it deletes the project's top-level entries (except the folders
+ * the backup skips), copies each top-level backup entry back with modes and
+ * timestamps, then removes the backup. It uses only POSIX `find`, `rm` and
+ * `cp`, so it works on slim images without rsync. Copying the backup's children,
+ * not the backup folder itself, keeps the project folder's own mode (the backup
+ * folder is 0700 from mkdtemp).
+ */
+export function rollbackCommand(backupPath: string, projectDir: string): string {
+  const project = shellQuote(projectDir);
+  const backup = shellQuote(backupPath);
+  const keep = [...BACKUP_EXCLUDES].map((d) => `! -name ${shellQuote(d)}`).join(" ");
+  return (
+    `find ${shellQuote(`${projectDir}/.`)} ! -name . -prune ${keep} -exec rm -rf {} + && ` +
+    `find ${shellQuote(`${backupPath}/.`)} ! -name . -prune -exec cp -Rp {} ${project}/ \\; && ` +
+    `rm -rf ${backup}`
+  );
+}
+
+function formatBackupNote(backupPath: string, projectDir: string): string {
+  return (
+    `Backup taken before this run: ${backupPath}\n` +
+    `To roll back, restore it over the project (this also deletes files the run added) and remove the backup:\n` +
+    `  ${rollbackCommand(backupPath, projectDir)}`
+  );
 }
 
 /**
@@ -311,12 +363,7 @@ export function formatApplyResult(
     : formatRunResult(result);
 
   const summary = summarizeChanges(parseFileChanges(`${result.stdout}\n${result.stderr}`));
-  const projectDir = result.projectDir;
-  const backup = result.backupPath
-    ? `\n\nBackup taken before this run: ${result.backupPath}\n` +
-      `To roll back, restore it over the project and remove the backup:\n` +
-      `  cp -R "${result.backupPath}/." "${projectDir}/" && rm -rf "${result.backupPath}"`
-    : "";
+  const backup = result.backupPath ? `\n\n${formatBackupNote(result.backupPath, result.projectDir)}` : "";
 
   return `${note}${body}\n\n${summary}${backup}`;
 }

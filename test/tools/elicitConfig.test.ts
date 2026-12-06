@@ -123,7 +123,7 @@ describe("create_app_from_jdl elicitation", () => {
     try {
       const res = (await pair.client.callTool({
         name: "create_app_from_jdl",
-        arguments: { workingDirectory: tmp.path, jdl: PARTIAL_JDL },
+        arguments: { workingDirectory: path.join(tmp.path, "new-app"), jdl: PARTIAL_JDL },
       })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
       assert.equal(res.isError, true);
       const text = res.content.map((c) => c.text ?? "").join("\n");
@@ -131,7 +131,7 @@ describe("create_app_from_jdl elicitation", () => {
       assert.match(text, /^  clientFramework angular$/m);
       assert.match(text, /clientFramework also accepts react, vue or no/);
       const remaining = await readdir(tmp.path);
-      assert.equal(remaining.length, 0, "cancel must not write the JDL or generate anything");
+      assert.equal(remaining.length, 0, "cancel must not create the folder, write the JDL or generate anything");
     } finally {
       await pair.close();
       fake.restorePath();

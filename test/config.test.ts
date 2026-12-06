@@ -38,6 +38,11 @@ describe("assertWithinRoot", () => {
     assert.doesNotThrow(() => assertWithinRoot("/anywhere", { defaultArgs: [] }));
   });
 
+  it("rejects a relative path, with or without a root", () => {
+    assert.throws(() => assertWithinRoot("shop", { defaultArgs: [] }), /must be an absolute path/);
+    assert.throws(() => assertWithinRoot("../shop", cfg), /must be an absolute path/);
+  });
+
   it("allows the root itself and paths inside it", () => {
     assert.doesNotThrow(() => assertWithinRoot("/srv/apps", cfg));
     assert.doesNotThrow(() => assertWithinRoot("/srv/apps/shop", cfg));

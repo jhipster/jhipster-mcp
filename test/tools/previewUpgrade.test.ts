@@ -1,10 +1,10 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { registerPreviewUpgrade } from "../../src/tools/previewUpgrade.js";
 import { createMcpPair, getText } from "../helpers/mcp.js";
-import { installFakeJhipster } from "../helpers/fakeJhipster.js";
+import { installFakeJhipster, withEmptyPath } from "../helpers/fakeJhipster.js";
 import { makeTempDir } from "../helpers/tmpdir.js";
 
 interface PreviewOutput {
@@ -31,6 +31,31 @@ afterEach(() => {
 });
 
 describe("preview_upgrade tool", () => {
+  it("removes its temp folder when the generator can't start", async () => {
+    const tmp = await makeTempDir();
+    const scratch = await makeTempDir();
+    await write(tmp.path, ".yo-rc.json", JSON.stringify({ "generator-jhipster": { baseName: "shop" } }));
+    const originalTmp = process.env.TMPDIR;
+    process.env.TMPDIR = scratch.path;
+    const empty = await withEmptyPath();
+    const { client, close } = await createMcpPair(registerPreviewUpgrade);
+    try {
+      const res = (await client.callTool({
+        name: "preview_upgrade",
+        arguments: { workingDirectory: tmp.path },
+      })) as { isError?: boolean };
+      assert.equal(res.isError, true);
+      assert.deepEqual(await readdir(scratch.path), [], "no jhipster-mcp-regen-* folder should be left behind");
+    } finally {
+      empty.restore();
+      if (originalTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = originalTmp;
+      await close();
+      await tmp.cleanup();
+      await scratch.cleanup();
+    }
+  });
+
   it("diffs the regenerated project against the current files", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
