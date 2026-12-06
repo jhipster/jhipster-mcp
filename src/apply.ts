@@ -172,7 +172,7 @@ export async function exportJdlIsolated(contextDir: string): Promise<{ jdl: stri
     const outFile = "export.jdl";
     const result = await runJhipster({
       cwd: tempDir,
-      args: ["export-jdl", outFile, "--skip-git"],
+      args: ["export-jdl", outFile, "--force"],
     });
     let jdl = "";
     try {
@@ -225,7 +225,7 @@ async function regenerateInto(
 
   const exportResult = await runJhipster({
     cwd: dir,
-    args: ["export-jdl", jdlFile, "--skip-git"],
+    args: ["export-jdl", jdlFile, "--force"],
     generatorVersion: opts.generatorVersion,
     onData: opts.onData,
   });

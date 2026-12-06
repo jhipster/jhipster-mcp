@@ -34,6 +34,11 @@ export interface RunOptions {
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 const DEFAULT_MAX_BUFFER = 8 * 1024 * 1024;
 
+/** What inquirer prints when a generator prompts and stdin is closed. */
+const PROMPT_CLOSED = /force closed the prompt|ExitPromptError/;
+const PROMPT_HINT =
+  "[jhipster-mcp] jhipster asked an interactive question, and this server can't answer prompts. Pass the answer as an option (for example `--defaults` or `--<option>=<value>`), or use a dedicated tool.";
+
 export async function assertDirectoryExists(dir: string): Promise<void> {
   if (!path.isAbsolute(dir)) {
     throw new Error(`workingDirectory must be an absolute path, got: ${dir}`);
@@ -80,6 +85,8 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env, CI: "true" },
       shell: false,
+      // A prompt with nothing to answer it fails at once instead of waiting for the timeout
+      stdio: ["ignore", "pipe", "pipe"],
     });
 
     let stdout = "";
@@ -93,26 +100,29 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
       setTimeout(() => child.kill("SIGKILL"), 5_000).unref();
     }, timeoutMs);
 
-    child.stdout.on("data", (chunk: Buffer) => {
-      const text = chunk.toString("utf8");
-      opts.onData?.(text, "stdout");
-      bufferedBytes += chunk.length;
-      if (bufferedBytes > maxBuffer) {
-        if (!killed) {
-          killed = true;
-          child.kill("SIGTERM");
-        }
-        return;
+    // Decode as UTF-8 on the stream so a character split across chunks stays intact
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+
+    /** Count the chunk against the buffer limit; on overflow, stop the child and drop the chunk. */
+    const withinBuffer = (text: string): boolean => {
+      bufferedBytes += Buffer.byteLength(text, "utf8");
+      if (bufferedBytes <= maxBuffer) return true;
+      if (!killed) {
+        killed = true;
+        child.kill("SIGTERM");
       }
-      stdout += text;
+      return false;
+    };
+
+    child.stdout.on("data", (text: string) => {
+      opts.onData?.(text, "stdout");
+      if (withinBuffer(text)) stdout += text;
     });
 
-    child.stderr.on("data", (chunk: Buffer) => {
-      const text = chunk.toString("utf8");
+    child.stderr.on("data", (text: string) => {
       opts.onData?.(text, "stderr");
-      bufferedBytes += chunk.length;
-      if (bufferedBytes > maxBuffer) return;
-      stderr += text;
+      if (withinBuffer(text)) stderr += text;
     });
 
     child.on("error", (err) => {
@@ -132,15 +142,9 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
       clearTimeout(timer);
       const commandLine = `${command} ${allArgs.join(" ")}`.trimEnd();
       if (killed) {
-        resolve({
-          exitCode: code ?? -1,
-          stdout,
-          stderr:
-            stderr +
-            `\n[jhipster-mcp] process terminated (timeout=${timeoutMs}ms or buffer=${maxBuffer}B exceeded)`,
-          command: commandLine,
-        });
-        return;
+        stderr += `\n[jhipster-mcp] process terminated (timeout=${timeoutMs}ms or buffer=${maxBuffer}B exceeded)`;
+      } else if (PROMPT_CLOSED.test(stdout) || PROMPT_CLOSED.test(stderr)) {
+        stderr += `\n${PROMPT_HINT}`;
       }
       resolve({ exitCode: code ?? -1, stdout, stderr, command: commandLine });
     });

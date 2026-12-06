@@ -156,6 +156,26 @@ describe("project-state resources", () => {
     }
   });
 
+  it("exports the JDL of a JHipster project", async () => {
+    const { dir, cleanup } = await makeProject();
+    const fake = await installFakeJhipster();
+    const { client, close } = await createMcpPair(registerProjectState);
+    const previous = process.env.FAKE_JHIPSTER_EXPORT_JDL;
+    process.env.FAKE_JHIPSTER_EXPORT_JDL = "entity Weight {\n  weight Float\n}\n";
+    try {
+      await writeFile(path.join(dir, ".yo-rc.json"), JSON.stringify({ "generator-jhipster": {} }), "utf8");
+      const result = await client.readResource({ uri: uri("jdl", dir) });
+      assert.match(firstText(result), /entity Weight \{/);
+    } finally {
+      if (previous === undefined) delete process.env.FAKE_JHIPSTER_EXPORT_JDL;
+      else process.env.FAKE_JHIPSTER_EXPORT_JDL = previous;
+      await close();
+      fake.restorePath();
+      await fake.cleanup();
+      await cleanup();
+    }
+  });
+
   it("rejects a relative dir parameter", async () => {
     const { client, close } = await createMcpPair(registerProjectState);
     try {
