@@ -13,6 +13,8 @@ Instead of the agent re-deriving your project's shape from old chat history (exp
 
 The agent pulls these **only when relevant**, so they don't bloat the conversation. The practical payoff: it adds fields to an entity by first reading the entity's current definition, so it won't drop or duplicate fields. (Full details on [page 5](05-resources.md).)
 
+Hosts don't always list resource templates, so the agent also learns about them from the **server instructions**. That's a short guide the server sends when a host connects, and hosts such as Claude Code put it in the agent's system prompt. It covers which tool fits which job, where to read project state, and the JDL details JHipster 9 is strict about. The text is in [src/instructions.ts](../src/instructions.ts).
+
 ## 2. Structured output: JSON the agent reasons over
 
 Every JHipster-running tool returns two things — human text *and* a machine-readable `structuredContent`:
@@ -20,7 +22,8 @@ Every JHipster-running tool returns two things — human text *and* a machine-re
 ```jsonc
 { "success": true, "exitCode": 0, "dryRun": false,
   "entities": ["Customer", "Order"],
-  "filesChanged": [{ "action": "create", "path": "..." }],
+  "filesChanged": [{ "action": "force", "path": "..." }],
+  "fileCounts": { "create": 412, "force": 3 },
   "warnings": ["..."], "command": "jhipster jdl ..." }
 ```
 
@@ -28,13 +31,13 @@ The agent doesn't re-parse log lines to figure out what happened — it reads th
 
 ## 3. Progress streaming: long runs stay visible
 
-Scaffolds can take 30–90 seconds. Rather than going silent and then dumping everything at the end, the server **streams the generator's output as MCP progress notifications** — one note per output line — while `jhipster` runs, when the host requests progress. You see it working in real time, and the full output still comes back at the end. (Engine details on [page 9](09-how-it-works.md).)
+Scaffolds can take 30–90 seconds. Rather than going silent and then dumping everything at the end, the server **streams the generator's output as MCP progress notifications** — one note per output line — while `jhipster` runs, when the host requests progress. You see it working in real time, and the result at the end is condensed: no banner, no per-file lines, no stack traces, with the full output saved to a log file the result names. (Engine details on [page 9](09-how-it-works.md).)
 
 ## 4. Dry run is *isolation*, not a flag
 
 This is the most important thing to understand about previews.
 
-**JHipster 9's `--dry-run` does not prevent writes — it only prints conflicts.** (Verified against the real CLI.) So a flag-based preview would still modify your project.
+**JHipster's `--dry-run` can't be relied on to prevent writes.** In JHipster 9.0 it only printed conflicts and still wrote files. In 9.4.0 it writes nothing unless the JDL has a `deployment` block. With one, the run fails ("…/src/main/docker/app.yml doesn't exist") and leaves an empty deployment folder (such as `docker-compose/`) in the project. 9.5.0 and 10.0.0-beta.0 fix it ([jhipster/generator-jhipster#36727](https://github.com/jhipster/generator-jhipster/pull/36727)): they write nothing for that JDL either. A temp copy doesn't depend on `--dry-run` at all, so it behaves the same whichever version is installed.
 
 Instead, when you ask for a preview (`dryRun: true`, or any `validate_jdl` call), the server:
 
@@ -63,7 +66,7 @@ A host can **auto-approve** the read-only tools (no confirmation prompt) and **g
 The server runs cheap guards **before** spawning JHipster:
 
 - `workingDirectory` must be an absolute path that exists.
-- `create_app_from_jdl` refuses a non-empty directory.
+- `create_app_from_jdl` refuses a non-empty directory. When a create fails and its JDL file is the only thing it left, the tool removes that file, so a retry in the same folder isn't refused.
 - `validate_jdl` runs a local lint (empty input, unbalanced braces, config values JHipster doesn't accept) with no spawn at all. The applying tools run the config value check too, and refuse before generating anything. When a blueprint is passed or declared in the JDL or `.yo-rc.json`, these values come back as warnings instead, since a blueprint can add its own.
 - Every tool except `run_jhipster` refuses `--help`, `-h`, `--version` and `-V` in `extraArgs`. JHipster prints its usage or version, generates nothing and exits 0, which would look like success.
 - `run_jhipster` checks the subcommand allowlist and arg pattern.
@@ -72,13 +75,13 @@ If a guard fails, you get a plain error message and **nothing is generated** —
 
 ## 7. Elicitation: asking instead of guessing
 
-Sometimes the missing context is *yours*, not the project's. When you ask to scaffold an app but the JDL leaves out a key decision — **database, authentication, or client framework** — the server doesn't silently pick a default and generate the wrong app. If your host supports **MCP elicitation**, `create_app_from_jdl` pauses and asks you to choose from a short menu, then injects your answers into the JDL before generating.
+Sometimes the missing context is *yours*, not the project's. When you ask to scaffold an app but the JDL leaves out a key decision — **authentication or client framework** — the server doesn't silently pick a default and generate the wrong app. If your host supports **MCP elicitation**, `create_app_from_jdl` pauses and asks you to choose from a short menu, then injects your answers into the JDL before generating.
 
 - **Accept** → your choices are written into the `application { config { … } }` block.
 - **Decline** → it proceeds with JHipster's built-in defaults.
 - **Cancel** → nothing is generated.
 
-It only asks for **genuinely missing** keys, only for a **single-application** JDL (microservice topologies are too ambiguous to ask one set of answers), and **never on a dry run**. If your host doesn't support elicitation, the tool behaves exactly as before — defaults apply, no interruption. This turns a one-shot generate into a quick conversation, and saves a multi-minute run that would have produced the wrong thing.
+It only asks for **genuinely missing** keys, only for a **single-application** JDL (microservice topologies are too ambiguous to ask one set of answers), and **never on a dry run**. If your host doesn't support elicitation, the tool behaves exactly as before — defaults apply, no interruption. It doesn't ask about the client framework for a microservice or a `skipClient true` app, where JHipster's default is `no`. It doesn't ask about the database either: JHipster defaults to SQL with PostgreSQL, and a JDL that sets only a SQL `prodDatabaseType` is a complete answer. A NoSQL `prodDatabaseType` (`mongodb`, `cassandra`, `couchbase`, `neo4j`) with no `databaseType` gets the matching `databaseType` line added, because JHipster would otherwise fall back to `sql` and fail. If you cancel, the tool lists the config lines to add, so an agent can rerun without asking again. This turns a one-shot generate into a quick conversation, and saves a multi-minute run that would have produced the wrong thing.
 
 ## Putting it together
 

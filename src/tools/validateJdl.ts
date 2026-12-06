@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { formatRunResult } from "../jhipster.js";
 import { makeProgressReporter } from "../progress.js";
-import { projectUsesBlueprints, runJdlIsolated } from "../apply.js";
+import { projectUsesBlueprints, runJdlIsolated, unknownKeyHint } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
 import { assertWithinRoot } from "../config.js";
 import { checkConfigValues, quickLintJdl } from "../jdl/builders.js";
@@ -73,7 +73,7 @@ export function registerValidateJdl(server: McpServer): void {
         content: [
           {
             type: "text",
-            text: `${warnings.length ? `${warnings.join("\n")}\n\n` : ""}${ok ? "JDL is valid (generated cleanly in an isolated copy)." : "JDL validation failed."}\n\n${formatRunResult(result)}`,
+            text: `${warnings.length ? `${warnings.join("\n")}\n\n` : ""}${ok ? "JDL is valid (generated cleanly in an isolated copy)." : "JDL validation failed."}\n\n${formatRunResult(result)}${unknownKeyHint(jdl, result)}`,
           },
         ],
         structuredContent: toStructuredResult(result, { jdl, dryRun: true }),

@@ -267,45 +267,85 @@ export function checkConfigValues(jdl: string): string[] {
  * Application-config decisions this server can elicit when a JDL `application`
  * block leaves them unspecified (JHipster would otherwise silently default them).
  * The option lists are the single source of truth shared by the elicitation
- * schema and the answer→JDL mapping below.
+ * schema, the answer→JDL mapping and the cancel hint.
  */
-export type ElicitableConfigKey = "database" | "authentication" | "clientFramework";
+// The database isn't asked about: JHipster defaults to SQL with PostgreSQL, and a NoSQL
+// prodDatabaseType is completed by addImpliedDatabaseType instead.
+export type ElicitableConfigKey = "authentication" | "clientFramework";
 
-export const DATABASE_OPTIONS = [
-  "postgresql",
-  "mysql",
-  "mariadb",
-  "mssql",
-  "oracle",
-  "mongodb",
-  "cassandra",
-  "neo4j",
-  "none",
-] as const;
 export const AUTH_OPTIONS = ["jwt", "oauth2", "session"] as const;
 export const CLIENT_OPTIONS = ["angular", "react", "vue", "none"] as const;
 
-const SQL_PROD = new Set(["postgresql", "mysql", "mariadb", "mssql", "oracle"]);
+/** prodDatabaseType values that need a matching databaseType; JHipster defaults databaseType to sql and fails on these. */
+const NOSQL_DATABASES = new Set(["mongodb", "cassandra", "couchbase", "neo4j"]);
+
 const APP_BLOCK = /\bapplication\s*\{/g;
+const CONFIG_OPEN = /\bconfig\s*\{/g;
+
+/** Body of the `config {` block opening at `openEnd` (just past its `{`), with comments removed. */
+function configBody(jdl: string, openEnd: number): string {
+  let depth = 1;
+  let i = openEnd;
+  for (; i < jdl.length && depth > 0; i++) {
+    if (jdl[i] === "{") depth += 1;
+    else if (jdl[i] === "}") depth -= 1;
+  }
+  const end = depth === 0 ? i - 1 : jdl.length;
+  return jdl
+    .slice(openEnd, end)
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/.*$/gm, " ");
+}
+
+function configValue(body: string, key: string): string | undefined {
+  return new RegExp(`\\b${key}\\s+([A-Za-z0-9_]+)`).exec(body)?.[1];
+}
 
 export interface AppConfigAnalysis {
   /** How many `application { ... }` blocks the JDL declares. */
   appBlockCount: number;
   /** Whether there's a `config { ... }` block to inject into. */
   hasConfigBlock: boolean;
-  /** Which elicitable keys are absent from the JDL. */
+  /** Which elicitable keys the first config block leaves to JHipster's defaults. */
   missing: ElicitableConfigKey[];
 }
 
-/** Detect, without a full parse, how many app blocks exist and which key config decisions are unspecified. */
+/**
+ * Detect, without a full parse, how many app blocks exist and which key config decisions
+ * the first `config { }` block leaves unspecified. clientFramework isn't reported for a
+ * microservice or a `skipClient true` app, where JHipster's default is `no`.
+ */
 export function analyzeAppConfig(jdl: string): AppConfigAnalysis {
   const appBlockCount = (jdl.match(APP_BLOCK) ?? []).length;
-  const hasConfigBlock = /\bconfig\s*\{/.test(jdl);
+  const open = new RegExp(CONFIG_OPEN.source).exec(jdl);
   const missing: ElicitableConfigKey[] = [];
-  if (!/\bdatabaseType\b/.test(jdl)) missing.push("database");
-  if (!/\bauthenticationType\b/.test(jdl)) missing.push("authentication");
-  if (!/\bclientFramework\b/.test(jdl)) missing.push("clientFramework");
-  return { appBlockCount, hasConfigBlock, missing };
+  if (!open) return { appBlockCount, hasConfigBlock: false, missing };
+  const body = configBody(jdl, open.index + open[0].length);
+  if (configValue(body, "authenticationType") === undefined) missing.push("authentication");
+  const noClient =
+    configValue(body, "applicationType") === "microservice" || configValue(body, "skipClient") === "true";
+  if (!noClient && configValue(body, "clientFramework") === undefined) missing.push("clientFramework");
+  return { appBlockCount, hasConfigBlock: true, missing };
+}
+
+/**
+ * Add `databaseType <db>` to every config block that sets a NoSQL `prodDatabaseType` but no
+ * `databaseType`. JHipster otherwise defaults databaseType to sql and the run fails with
+ * "Database data not found for database mongodb".
+ */
+export function addImpliedDatabaseType(jdl: string): string {
+  const inserts: Array<{ at: number; line: string }> = [];
+  for (const m of jdl.matchAll(CONFIG_OPEN)) {
+    const at = m.index + m[0].length;
+    const body = configBody(jdl, at);
+    const prod = configValue(body, "prodDatabaseType");
+    if (prod && NOSQL_DATABASES.has(prod) && configValue(body, "databaseType") === undefined) {
+      inserts.push({ at, line: `\n    databaseType ${prod}` });
+    }
+  }
+  let out = jdl;
+  for (const { at, line } of inserts.reverse()) out = out.slice(0, at) + line + out.slice(at);
+  return out;
 }
 
 /** Map elicited answers to JDL config lines. Unknown/blank values are ignored (defensive against a misbehaving client). */
@@ -313,16 +353,6 @@ export function configLinesFromAnswers(
   answers: Partial<Record<ElicitableConfigKey, string>>,
 ): string[] {
   const lines: string[] = [];
-  const db = answers.database;
-  if (db && (DATABASE_OPTIONS as readonly string[]).includes(db)) {
-    if (SQL_PROD.has(db)) {
-      lines.push("databaseType sql", `prodDatabaseType ${db}`, "devDatabaseType h2Disk");
-    } else if (db === "none") {
-      lines.push("databaseType no");
-    } else {
-      lines.push(`databaseType ${db}`);
-    }
-  }
   const auth = answers.authentication;
   if (auth && (AUTH_OPTIONS as readonly string[]).includes(auth)) {
     lines.push(`authenticationType ${auth}`);

@@ -1,12 +1,19 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
+import { rm } from "node:fs/promises";
 import assert from "node:assert/strict";
 import type { StructuredRunResult } from "../../src/result.js";
 import { registerImportJdl } from "../../src/tools/importJdl.js";
+import { fullOutputLogDir } from "../../src/jhipster.js";
 import { createMcpPair } from "../helpers/mcp.js";
 import { installFakeJhipster } from "../helpers/fakeJhipster.js";
 import { makeTempDir } from "../helpers/tmpdir.js";
 
 describe("structured output (end-to-end via MCP)", () => {
+  after(async () => {
+    const dir = fullOutputLogDir();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
   it("returns structuredContent with entities, filesChanged and warnings", async () => {
     const tmp = await makeTempDir();
     const fake = await installFakeJhipster();
@@ -29,9 +36,10 @@ describe("structured output (end-to-end via MCP)", () => {
       assert.equal(sc!.dryRun, false);
       assert.deepEqual(sc!.entities, ["Foo", "Baz"]);
       assert.deepEqual(sc!.filesChanged, [
-        { action: "create", path: "src/Foo.java" },
         { action: "force", path: "package.json" },
+        { action: "create", path: "src/Foo.java" },
       ]);
+      assert.deepEqual(sc!.fileCounts, { create: 1, force: 1 });
       assert.deepEqual(sc!.warnings, ["WARNING! using defaults"]);
     } finally {
       delete process.env.FAKE_JHIPSTER_FILELINES;

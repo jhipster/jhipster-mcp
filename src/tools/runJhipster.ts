@@ -95,7 +95,7 @@ export function registerRunJhipster(server: McpServer): void {
       });
       return {
         isError: result.exitCode !== 0,
-        content: [{ type: "text", text: formatRunResult(result) }],
+        content: [{ type: "text", text: formatRunResult(result, { condense: subcommand !== "info" }) }],
         structuredContent: toStructuredResult(result),
       };
     },

@@ -126,7 +126,7 @@ The server snapshots the project (minus `node_modules`/`.git`/build output) into
 
 ## Safety controls (what protects you)
 
-- **Directory scoping** — the server only acts inside the `workingDirectory` you pass; it has no cwd of its own. Tighten this to a fixed sandbox with `JHIPSTER_MCP_ROOT` (see [Server configuration](#server-configuration-environment-variables)).
+- **Directory scoping** — the server only acts inside the `workingDirectory` you pass; it has no cwd of its own. Tighten this to a fixed sandbox with `JHIPSTER_MCP_ROOT` (see [Server configuration](#server-configuration-environment-variables)). A `jdlFilename` must also stay inside `workingDirectory`, end in `.jdl` or `.jh`, and not be (or sit in a folder that is) a symlink pointing elsewhere.
 - **Opt-in backup/rollback** — `backup: true` snapshots an existing project before a `--force` apply (see above).
 - **Empty-dir guard** — `create_app_from_jdl` won't overwrite a populated directory (`.git`/`.DS_Store` ignored).
 - **No shell** — every spawn uses `shell: false`; `run_jhipster` validates the subcommand against the allowlist and rejects metacharacter args.
