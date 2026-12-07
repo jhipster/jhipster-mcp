@@ -232,6 +232,7 @@ export async function runJdlIsolated(opts: {
     await writeFile(path.join(tempDir, filename), opts.jdl, "utf8");
     return await runJdlFile({
       cwd: tempDir,
+      projectDir: opts.contextDir,
       filename,
       extraArgs: ["--skip-install", ...(opts.extraArgs ?? [])],
       regenerate: opts.regenerate,
@@ -256,6 +257,7 @@ export async function exportJdlIsolated(contextDir: string): Promise<{ jdl: stri
     const outFile = "export.jdl";
     const result = await runJhipster({
       cwd: tempDir,
+      projectDir: contextDir,
       args: ["export-jdl", outFile, "--force"],
     });
     let jdl = "";
@@ -310,6 +312,7 @@ async function regenerateInto(
 
   const exportResult = await runJhipster({
     cwd: dir,
+    projectDir: opts.contextDir,
     args: ["export-jdl", jdlFile, "--force"],
     generatorVersion: opts.generatorVersion,
     onData: opts.onData,
@@ -330,6 +333,7 @@ async function regenerateInto(
   if (exported) {
     regenResult = await runJhipster({
       cwd: dir,
+      projectDir: opts.contextDir,
       args: ["jdl", jdlFile, ...BASE_ARGS, "--skip-install"],
       generatorVersion: opts.generatorVersion,
       onData: opts.onData,
@@ -472,6 +476,8 @@ async function withReferencedEntities(entitiesDir: string, names: string[]): Pro
  */
 async function runJdlFile(opts: {
   cwd: string;
+  /** The project `cwd` is a temp copy of, if it is one (see RunOptions.projectDir). */
+  projectDir?: string;
   filename: string;
   extraArgs: string[];
   regenerate?: string[];
@@ -479,7 +485,7 @@ async function runJdlFile(opts: {
 }): Promise<RunResult & { regenerated?: string[] }> {
   const jdlArgs = ["jdl", opts.filename, ...BASE_ARGS, ...opts.extraArgs];
   if (!opts.regenerate) {
-    return runJhipster({ cwd: opts.cwd, args: jdlArgs, onData: opts.onData });
+    return runJhipster({ cwd: opts.cwd, projectDir: opts.projectDir, args: jdlArgs, onData: opts.onData });
   }
 
   const regenerate = new Set(opts.regenerate.map((n) => n.toLowerCase()));
@@ -496,7 +502,12 @@ async function runJdlFile(opts: {
     }
   };
 
-  const json = await runJhipster({ cwd: opts.cwd, args: [...jdlArgs, "--json-only"], onData: opts.onData });
+  const json = await runJhipster({
+    cwd: opts.cwd,
+    projectDir: opts.projectDir,
+    args: [...jdlArgs, "--json-only"],
+    onData: opts.onData,
+  });
   if (json.exitCode !== 0) {
     await restore(true);
     return json;
@@ -508,6 +519,7 @@ async function runJdlFile(opts: {
   const names = await withReferencedEntities(entitiesDir, opts.regenerate);
   const code = await runJhipster({
     cwd: opts.cwd,
+    projectDir: opts.projectDir,
     args: ["entities", ...names, "--force", ...opts.extraArgs],
     onData: opts.onData,
   });

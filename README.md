@@ -50,7 +50,7 @@ Then ask your host something like *"Create a JHipster monolith in `/tmp/demo` wi
 - **13 tools** — `validate_jdl`, `create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`, `info`, `project_commands`, `upgrade_advisor`, `preview_upgrade`, `generate_ci_cd`, `generate_deployment`, `run_jhipster`. ([reference](docs/04-tools.md))
 - **Resources** — the JDL grammar plus live project state (`yo-rc`, `entities`, exported `jdl`). ([reference](docs/05-resources.md))
 - **Prompts** — `scaffold_crud_monolith`, `add_audit_fields`, `monolith_to_microservices`. ([reference](docs/06-prompts.md))
-- **Safe by design** — directory scoping, empty-dir guard, no shell, JDL-injection guards, and isolated preview/`dryRun`. ([details](docs/07-context-management.md))
+- **Safe by design** — directory scoping, empty-dir guard, no shell (on Windows, only npm's `.cmd` shim via `cmd.exe`, found in trusted PATH entries), JDL-injection guards, and isolated preview/`dryRun`. ([details](docs/07-context-management.md))
 
 ## Development
 

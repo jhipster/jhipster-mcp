@@ -1,7 +1,7 @@
 import spawn from "cross-spawn";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { access, constants } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,6 +30,11 @@ export interface RunOptions {
   generatorVersion?: string;
   /** Allow --help, -h, --version and -V, which print text and generate nothing (only run_jhipster, where asking makes sense). */
   allowInfoFlags?: boolean;
+  /**
+   * The user's project, when `cwd` is a temp copy of it (previews, validation, upgrade preview). On Windows, PATH
+   * entries inside it are as untrusted as ones inside `cwd`: npm puts the project's own node_modules\.bin on PATH.
+   */
+  projectDir?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
@@ -64,6 +69,116 @@ export function assertNoInfoFlags(args: readonly string[], source = "extraArgs")
   }
 }
 
+/** Windows executable types a PATH lookup may return; anything else in PATHEXT (.JS, .PS1, ...) is ignored. */
+const WINDOWS_EXTS = [".com", ".exe", ".bat", ".cmd"];
+/** A drive-rooted (`C:\`) or UNC (`\\server\share`) path. Rejects `C:foo` and `\foo`, which depend on the process's cwd or drive. */
+const WINDOWS_FULL_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+
+/** Look `name` up in env case-insensitively, like Windows (and cross-spawn's path-key) does. */
+function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const key = Object.keys(env).reverse().find((k) => k.toUpperCase() === name);
+  return key === undefined ? undefined : env[key];
+}
+
+/** Lower-cased, without trailing separators: the form two Windows paths are compared in. */
+function pathKey(p: string): string {
+  return path.win32.resolve(p).toLowerCase().replace(/[\\/]+$/, "");
+}
+
+/** `p` with every junction, symlink, subst drive and 8.3 short name resolved, or undefined when it can't be (missing, dangling). */
+function realWindowsPath(p: string): string | undefined {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The forms of the working directory a containment check compares against: as given, and resolved. Comparing only the
+ * given form would let an alias (a junction, a symlink, an 8.3 short name) reach the project from a path that looks
+ * outside it. A working directory that can't be resolved is refused. `projectDir`, the project `cwd` is a copy of, may
+ * not exist yet (a new-app preview); then only its written form is compared, and an alias into it can't resolve anyway.
+ */
+function projectRoots(cwd: string, projectDir?: string): string[] {
+  const real = realWindowsPath(cwd);
+  if (real === undefined) throw new Error(`Can't resolve the working directory ${cwd}.`);
+  const roots = [pathKey(cwd), pathKey(real)];
+  if (projectDir !== undefined) {
+    const realProject = realWindowsPath(projectDir);
+    roots.push(pathKey(projectDir), ...(realProject === undefined ? [] : [pathKey(realProject)]));
+  }
+  return roots;
+}
+
+/** Whether `p` is one of the roots or inside one. */
+function underAny(p: string, roots: readonly string[]): boolean {
+  const k = pathKey(p);
+  return roots.some((root) => k === root || k.startsWith(`${root}\\`));
+}
+
+/**
+ * The Windows PATH entries a lookup may trust, resolved: full paths (`C:\…`, `\\server\share`) outside the working
+ * directory both as written and once resolved (see projectRoots). Empty, relative and drive-relative entries resolve
+ * against the spawn's cwd (the project) or the process's drive, an entry inside the project is the project's to fill, an
+ * alias into the project is the same folder by another name, and an entry that can't be resolved can't be checked, so
+ * they're all dropped. The rest are trusted as configured, and returned resolved so the lookup and the child use the
+ * folder that was checked.
+ */
+export function trustedWindowsPath(cwd: string, env: NodeJS.ProcessEnv, projectDir?: string): string[] {
+  const roots = projectRoots(cwd, projectDir);
+  const trusted: string[] = [];
+  for (const entry of (envValue(env, "PATH") ?? "").split(";")) {
+    const dir = entry.trim().replace(/^"(.*)"$/, "$1");
+    if (!WINDOWS_FULL_PATH.test(dir) || underAny(dir, roots)) continue;
+    const real = realWindowsPath(dir);
+    if (real !== undefined && !underAny(real, roots)) trusted.push(real);
+  }
+  return trusted;
+}
+
+/**
+ * Find a Windows command (`jhipster`, `npx`) in trusted PATH entries only (see trustedWindowsPath), and return its full
+ * path. A bare name would let cross-spawn (via `which`) and cmd.exe search the spawn's cwd first, so a `jhipster.cmd`
+ * placed in the project could run instead of the real one. Only .com/.exe/.bat/.cmd files listed in PATHEXT count, and
+ * not one that is a link into the project or can't be resolved.
+ */
+export function resolveWindowsCommand(
+  name: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  projectDir?: string,
+): string | undefined {
+  const roots = projectRoots(cwd, projectDir);
+  const exts = (envValue(env, "PATHEXT") || WINDOWS_EXTS.join(";"))
+    .split(";")
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => WINDOWS_EXTS.includes(e));
+  for (const dir of trustedWindowsPath(cwd, env, projectDir)) {
+    for (const ext of exts) {
+      const file = path.win32.join(dir, name + ext);
+      try {
+        if (statSync(file).isFile() && !underAny(realpathSync.native(file), roots)) return file;
+      } catch {
+        // Missing, unreadable, malformed or dangling: skip it, as a shell's PATH search does
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Throw on an argument cmd.exe can't carry safely. CR and LF end a cmd.exe command line and can't be escaped (cross-spawn
+ * refuses them too, with a less helpful message), and NUL ends a Windows command line early. Windows only: POSIX
+ * passes arguments to the program as they are.
+ */
+export function assertWindowsSafeArgs(args: readonly string[]): void {
+  const bad = args.find((a) => /[\0\r\n]/.test(a));
+  if (bad !== undefined) {
+    throw new Error(`Argument ${JSON.stringify(bad)} contains a line break or NUL character, which can't be passed on Windows.`);
+  }
+}
+
 export async function runJhipster(opts: RunOptions): Promise<RunResult> {
   const cfg = getConfig();
   if (!opts.allowInfoFlags) {
@@ -80,13 +195,45 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
     : jhipsterCommand(cfg);
   // prefix (npx wrapper when pinned) + caller args + configured default flags
   const allArgs = [...prefixArgs, ...opts.args, ...cfg.defaultArgs];
+  const notFound =
+    command === "npx"
+      ? "`npx` not found on PATH (needed for a pinned JHIPSTER_MCP_GENERATOR_VERSION)."
+      : "`jhipster` CLI not found on PATH. Install generator-jhipster globally: npm install -g generator-jhipster";
+  const env: NodeJS.ProcessEnv = { ...process.env, ...opts.env, CI: "true" };
+
+  // On Windows, spawn the full path found in trusted PATH entries, never a bare name (see resolveWindowsCommand)
+  let executable = command;
+  if (process.platform === "win32") {
+    assertWindowsSafeArgs(allArgs);
+    const found = resolveWindowsCommand(command, opts.cwd, env, opts.projectDir);
+    if (!found) throw new Error(notFound);
+    // cross-spawn runs a .cmd/.bat through process.env.ComSpec, or a bare `cmd.exe`, which Windows would look for in cwd
+    // first. Hold ComSpec to the PATH entries' rule: a full path that resolves, outside the project as written and resolved.
+    if (/\.(?:bat|cmd)$/i.test(found)) {
+      const comSpec = process.env.ComSpec ?? "";
+      const roots = projectRoots(opts.cwd, opts.projectDir);
+      const real = WINDOWS_FULL_PATH.test(comSpec) && !underAny(comSpec, roots) ? realWindowsPath(comSpec) : undefined;
+      if (real === undefined || underAny(real, roots)) {
+        throw new Error(
+          `Can't run ${found}: the ComSpec environment variable must be the full path of cmd.exe, outside the working directory.`,
+        );
+      }
+    }
+    executable = found;
+    // npm's global .cmd shims run a bare `node` when there's no node.exe beside them. Give the child only the trusted
+    // PATH entries (one key, so the env block can't hold both Path and PATH), and stop cmd.exe searching cwd first.
+    const trusted = trustedWindowsPath(opts.cwd, env, opts.projectDir).join(";");
+    for (const key of Object.keys(env)) if (key.toUpperCase() === "PATH") delete env[key];
+    env.Path = trusted;
+    env.NoDefaultCurrentDirectoryInExePath = "1";
+  }
 
   return new Promise<RunResult>((resolve, reject) => {
-    // cross-spawn keeps shell:false semantics but resolves .cmd/.bat shims on
-    // Windows (npm installs `jhipster` as jhipster.cmd — plain spawn ENOENTs).
-    const child = spawn(command, allArgs, {
+    // cross-spawn keeps shell:false semantics for programs and runs .cmd/.bat shims (npm installs `jhipster` as
+    // jhipster.cmd on Windows, which plain spawn can't run) through cmd.exe with every argument quoted and escaped.
+    const child = spawn(executable, allArgs, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env, CI: "true" },
+      env,
       shell: false,
       // A prompt with nothing to answer it fails at once instead of waiting for the timeout
       stdio: ["ignore", "pipe", "pipe"],
@@ -154,11 +301,7 @@ export async function runJhipster(opts: RunOptions): Promise<RunResult> {
     child.on("error", (err) => {
       clearTimeout(timer);
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        const hint =
-          command === "npx"
-            ? "`npx` not found on PATH (needed for a pinned JHIPSTER_MCP_GENERATOR_VERSION)."
-            : "`jhipster` CLI not found on PATH. Install generator-jhipster globally: npm install -g generator-jhipster";
-        reject(new Error(hint));
+        reject(new Error(notFound));
         return;
       }
       reject(err);
