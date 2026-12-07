@@ -65,7 +65,7 @@ You can confine the server to a directory, pin the generator version, or force d
 ## Install from source (only to hack on the server)
 
 ```bash
-git clone https://github.com/avdev4j/jhipster-mcp.git
+git clone https://github.com/jhipster/jhipster-mcp.git
 cd jhipster-mcp
 npm install
 npm run build
