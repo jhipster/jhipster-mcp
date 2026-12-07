@@ -31,7 +31,7 @@ src/
 
 All CLI execution funnels through one `runJhipster()` function. It:
 
-- spawns `jhipster` with **`shell: false`** (no shell, so no metacharacter injection), `CI=true` and stdin ignored, so a prompt fails at once instead of waiting; when inquirer reports a closed prompt, the result says to pass the answer as an option,
+- spawns `jhipster` with **`shell: false`** via `cross-spawn` (no shell on macOS/Linux, so no metacharacter injection). On Windows it first finds the full path of `jhipster` or `npx` in trusted PATH entries only (`resolveWindowsCommand`: full-path entries outside the working directory as written and as resolved by `realpathSync.native`, so junctions, symlinks and 8.3 short names can't alias into it; `.com`/`.exe`/`.bat`/`.cmd` in `PATHEXT`), refuses arguments with a line break or NUL, and starts the child with only those PATH entries and `NoDefaultCurrentDirectoryInExePath=1`; npm's `.cmd` shim then runs through `cmd.exe` with each argument quoted by `cross-spawn` ([limits](08-advanced-and-customization.md#safety-controls-what-protects-you)). `CI=true` and stdin ignored, so a prompt fails at once instead of waiting; when inquirer reports a closed prompt, the result says to pass the answer as an option,
 - streams stdout/stderr through an `onData` hook (that's what feeds progress notifications) while buffering for the final result,
 - decodes output as UTF-8 on the stream, so a character split across chunks stays intact,
 - enforces a **timeout** (10 min default) and a **max output buffer** (8 MB, stdout and stderr together), killing the child and noting it in stderr if either is exceeded,
@@ -69,7 +69,7 @@ The agent never hand-concatenates JDL into a shell command. Instead, tools call 
 
 - Tests run on Node's built-in `node:test` via `tsx` — no Jest/Vitest.
 - Tools, resources, and prompts are exercised through a **real in-memory MCP client+server pair**, not by calling handlers directly. The `jhipster` CLI is faked by a script on `PATH` that echoes its `{cwd, args}`, so tests are fast and hermetic.
-- CI runs typecheck → build → test across Node 20/22/24.
+- CI runs typecheck → build → test across Node 22/24 on Linux, plus the Windows command-lookup security tests on Windows.
 
 For the full contributor-facing detail, see [CLAUDE.md](../CLAUDE.md) at the repo root.
 

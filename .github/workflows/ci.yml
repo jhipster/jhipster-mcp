@@ -41,3 +41,31 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # The Windows command-lookup security tests only run on Windows. The rest of the suite assumes POSIX (symlinks
+  # without privilege, /bin/sh, file modes), so this job runs that one file, not `npm test`.
+  windows-security:
+    name: Windows security / Node 22
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      # The runner is elevated, so the symlink fixtures run here; with CI set they fail rather than skip on EPERM
+      - name: Windows command lookup tests
+        run: node --import tsx --test --test-reporter=spec test/windowsCommand.test.ts
