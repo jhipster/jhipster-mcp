@@ -5,14 +5,14 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/avdev4j/jhipster-mcp.git"
+    "url": "git+https://github.com/jhipster/jhipster-mcp.git"
   },
   "bugs": {
-    "url": "https://github.com/avdev4j/jhipster-mcp/issues"
+    "url": "https://github.com/jhipster/jhipster-mcp/issues"
   },
-  "homepage": "https://github.com/avdev4j/jhipster-mcp#readme",
+  "homepage": "https://github.com/jhipster/jhipster-mcp#readme",
   "bin": {
-    "jhipster-mcp": "./dist/index.js"
+    "jhipster-mcp": "dist/index.js"
   },
   "main": "./dist/index.js",
   "files": [
