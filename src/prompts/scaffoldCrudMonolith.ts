@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 
 const argsSchema = {
   workingDirectory: z
@@ -27,7 +27,7 @@ export function registerScaffoldCrudMonolith(server: McpServer): void {
       title: "Scaffold a CRUD monolith",
       description:
         "Generate a complete monolithic JHipster app with full CRUD for the given entities (pagination, service layer, and DTOs wired up).",
-      argsSchema,
+      argsSchema: z.object(argsSchema),
     },
     ({ workingDirectory, baseName, entities, database, auth, client, packageName }) => {
       const db = database || "postgresql";
@@ -46,7 +46,7 @@ Application config to use:
 ${packageName ? `- packageName ${packageName}\n` : ""}- entities *
 
 Entities to model: ${entities}
-- Turn that into well-typed JDL entities. Pick reasonable field types and validations (e.g. \`required\`, \`maxlength\`) and add relationships where the domain implies them.
+- Where it names fields, types, validations or relationships, use exactly those and add nothing. Only where it leaves them out (for example a bare list of names or a plain-English description), pick reasonable field types and validations (e.g. \`required\`, \`maxlength\`) and add the relationships the domain implies.
 - For full CRUD, append these option lines so every entity gets pagination, a service layer, and DTOs:
   - \`paginate * with pagination\`
   - \`service * with serviceClass\`

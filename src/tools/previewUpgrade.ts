@@ -1,11 +1,12 @@
 import { rm, access, constants } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { assertWithinRoot } from "../config.js";
 import { makeProgressReporter } from "../progress.js";
 import { regenerateProjectIsolated } from "../apply.js";
 import { diffTrees } from "../diff.js";
+import { formatRunResult } from "../jhipster.js";
 
 const inputShape = {
   workingDirectory: z.string().describe("Absolute path of an existing JHipster project."),
@@ -45,8 +46,8 @@ export function registerPreviewUpgrade(server: McpServer): void {
       title: "Preview a version upgrade as a file diff",
       description:
         "Git-free upgrade preview: regenerates the project's own model in an isolated temp copy (optionally with a target generator version via npx) and diffs the result against your current files — reporting which files would be added, removed, or modified. Never writes to your project. `modified` reflects both generator changes and your own customizations; review each.",
-      inputSchema: inputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(outputShape),
       annotations: {
         readOnlyHint: true,
         idempotentHint: true,
@@ -75,7 +76,19 @@ export function registerPreviewUpgrade(server: McpServer): void {
             content: [
               {
                 type: "text",
-                text: `Could not export the project's JDL to regenerate from (export-jdl exit ${regen.exportResult.exitCode}).\n${regen.exportResult.stderr.trim()}`,
+                text: `Could not export the project's JDL to regenerate from (export-jdl exit ${regen.exportResult.exitCode}), so there's nothing to compare.\n\n${formatRunResult(regen.exportResult)}`,
+              },
+            ],
+          };
+        }
+
+        if (regen.regenResult.exitCode !== 0) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: `Regenerating the project${targetVersion ? ` with generator-jhipster@${targetVersion}` : ""} failed (jhipster jdl exit ${regen.regenResult.exitCode}), so there's nothing to compare.\n\n${formatRunResult(regen.regenResult)}`,
               },
             ],
           };

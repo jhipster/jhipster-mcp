@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { makeProgressReporter } from "../progress.js";
 import { applyJdl, formatApplyResult } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
@@ -18,7 +18,11 @@ const inputShape = {
   kind: z
     .enum(["OneToOne", "OneToMany", "ManyToOne", "ManyToMany"])
     .describe("Relationship cardinality."),
-  from: sideSchema.describe("Owning side of the relationship."),
+  from: sideSchema
+    .extend({
+      displayField: z.string().optional().describe("Field of the target shown in the UI, e.g. login for User."),
+    })
+    .describe("Owning side of the relationship."),
   to: sideSchema
     .extend({
       field: z.string().optional().describe("Optional back-reference field."),
@@ -27,7 +31,7 @@ const inputShape = {
   dryRun: z
     .boolean()
     .default(false)
-    .describe("Preview only: run `jhipster jdl --dry-run` so the project is not modified."),
+    .describe("Preview only: generate from the project's config and entities in a throwaway directory and report the files it would generate. The project isn't modified."),
   backup: z
     .boolean()
     .default(false)
@@ -43,8 +47,8 @@ export function registerAddRelationship(server: McpServer): void {
       title: "Add a relationship between two entities",
       description:
         "Builds a `relationship <kind> { A{a} to B{b} }` JDL block and applies it.",
-      inputSchema: inputShape,
-      outputSchema: structuredOutputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(structuredOutputShape),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -62,7 +66,6 @@ export function registerAddRelationship(server: McpServer): void {
       const result = await applyJdl({
         workingDirectory,
         jdl,
-        filename: `relationship-${from.entity}-${kind}-${to.entity}.jdl`,
         dryRun,
         backup,
         onData: makeProgressReporter(extra),

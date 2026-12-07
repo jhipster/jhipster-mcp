@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 An **MCP (Model Context Protocol) server** that lets AI agents drive the [JHipster](https://github.com/jhipster/generator-jhipster) CLI to scaffold and evolve applications via **JDL** (JHipster Domain Language). The server spawns the user's **global `jhipster` binary**; it does not bundle the generator.
 
-Transport is **stdio**. The entry point is [src/index.ts](src/index.ts).
+Transport is **stdio**. The entry point is [src/index.ts](src/index.ts), which connects the server built by `createServer()` in [src/server.ts](src/server.ts).
 
 ## Documentation
 
@@ -29,27 +29,30 @@ Always run `npm run typecheck` and `npm test` before considering a change done.
 
 ```
 src/
-  index.ts            # registers all tools + resources + prompts, connects stdio transport
+  index.ts            # connects the server to the stdio transport
+  server.ts           # createServer(): registers all tools + resources + prompts, sets the instructions
+  instructions.ts     # server instructions, which hosts put in the agent's system prompt
   jhipster.ts         # spawn wrapper around the `jhipster` CLI + result formatting
   apply.ts            # applyJdl() — shared persist-vs-dry-run + result formatting
   progress.ts         # makeProgressReporter() — streams output as progress notes
   result.ts           # toStructuredResult() + shared outputSchema (parses generator output)
   jdl/builders.ts     # pure JDL string builders + quickLintJdl, strict name validation
+  jdl/merge.ts        # splits JDL into statements; merges the project's model into incoming JDL
   tools/*.ts          # one MCP tool per file, each exports register<Name>(server)
   resources/*.ts      # one MCP resource per file, each exports register<Name>(server)
   prompts/*.ts        # one MCP prompt per file, each exports register<Name>(server)
 ```
 
-Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/apply.ts](src/apply.ts)), which either persists the `.jdl` into `workingDirectory` and runs `jhipster jdl <file> --force --skip-git`, or (when `dryRun`) calls `runJdlIsolated()` — generate in a throwaway temp dir and discard. All five applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) share this and expose a `dryRun` flag. `validate_jdl` always isolates: local `quickLintJdl` first, then `runJdlIsolated`.
+Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/apply.ts](src/apply.ts)), which either writes the JDL to a hidden `.jhipster-mcp-<id>.jdl` in `workingDirectory` (JHipster only reads JDL files inside the project), runs `jhipster jdl <file> --force --skip-git` and removes the file, or keeps it when `import_jdl`/`create_app_from_jdl`/`generate_deployment` name one, or (when `dryRun`) calls `runJdlIsolated()` — generate in a throwaway temp dir and discard. All five applying tools (`create_app_from_jdl`, `import_jdl`, `add_entity`, `add_relationship`, `set_option`) share this and expose a `dryRun` flag. `validate_jdl` always isolates: local `quickLintJdl` first, then (with a project) the same `withProjectModel` merge the applying tools use, then `runJdlIsolated`. When the project has entities and the JDL refers to them, `applyJdl` first merges the project's exported model in ([src/jdl/merge.ts](src/jdl/merge.ts)) and applies it in two steps (`jhipster jdl --json-only`, then `jhipster entities <touched and referenced>`), so untouched entities aren't force-regenerated; see docs/09.
 
-**Important — dry-run is isolation, not a flag.** JHipster 9's `--dry-run` only *prints conflicts*; it still writes files (verified against real CLI). So a true no-write preview means generating in a temp dir. `runJdlIsolated` copies the project's `.yo-rc.json` + `.jhipster/` (entity configs) into the temp dir for context, runs `jhipster jdl preview.jdl --force --skip-git --skip-install` there, then `rm`s it. Never pass `--dry-run` expecting no writes.
+**Important — dry-run is isolation, not a flag.** JHipster 9.0's `--dry-run` only *printed conflicts* and still wrote files. 9.4.0's writes nothing unless the JDL has a `deployment` block; with one it fails and leaves an empty deployment folder. So a dependable no-write preview, whatever the installed version, means generating in a temp dir. `runJdlIsolated` copies the project into the temp dir (without `node_modules`, `.git`, `.gradle`, `.angular` and build output at any depth, with symlinks dereferenced so writes can't reach the project; generating an entity edits app files such as `CacheConfiguration.java`, so `.yo-rc.json` + `.jhipster/` alone aren't enough), runs `jhipster jdl preview.jdl --force --skip-git --skip-install` there, then `rm`s it. Don't rely on `--dry-run` for no writes.
 
 ## Conventions (match these)
 
 - **ESM with `.js` import extensions** in TypeScript source (e.g. `import { runJhipster } from "../jhipster.js"`). Required for Node ESM resolution; tsup/tsx honor it.
-- **Tool schemas use zod raw shapes** (a plain object of zod validators), passed as `inputSchema` to `server.registerTool(name, { title, description, inputSchema }, handler)`.
+- **Tool schemas are zod 4 objects.** Define a raw shape (a plain object of zod validators) and pass `z.object(shape)` as `inputSchema`/`outputSchema` to `server.registerTool(name, { title, description, inputSchema }, handler)`, and as `argsSchema` to `registerPrompt`. The MCP SDK is v2 (`@modelcontextprotocol/server`, and `@modelcontextprotocol/client` in tests); its raw-shape overload is deprecated.
 - **Every tool takes an absolute `workingDirectory`.** The server has no notion of a cwd. Validate it via `assertDirectoryExists` (already done inside `runJhipster`).
-- **Non-interactive always.** Append `--force --skip-git` to every generator invocation; the spawn wrapper sets `CI=true`. Never run `jhipster` interactively.
+- **Non-interactive always.** Pass `--force` to every generator invocation, and `--skip-git` only to `jhipster jdl` and app generation; JHipster 9.4 rejects `--skip-git` on `ci-cd`, `export-jdl`, `docker-compose` and `kubernetes` ("unknown option"). The spawn wrapper sets `CI=true` and ignores stdin, so a generator that prompts fails at once (with a hint to pass the answer as an option) instead of waiting for the timeout. Never run `jhipster` interactively.
 - **Spawn with `shell: false`** — no shell. Spawning goes through `cross-spawn` so Windows `.cmd` shims (npm's `jhipster.cmd`) resolve without one. Validate any user-influenced args (see `run_jhipster`'s allowlist + `ARG_PATTERN`).
 - **JDL injection guard:** entity/field/type/package names are validated against strict regex in [src/jdl/builders.ts](src/jdl/builders.ts). Reuse those builders rather than hand-concatenating JDL.
 - Handlers return `{ isError, content: [{ type: "text", text }] }`. A thrown error is also surfaced by the SDK as an `isError` result.
@@ -59,15 +62,16 @@ Data flow: a JDL-applying tool builds its JDL, then calls `applyJdl()` ([src/app
 
 1. Create `src/tools/<name>.ts` exporting `register<Name>(server: McpServer)`.
 2. If it emits JDL, add/reuse a builder in `src/jdl/builders.ts` (with name validation).
-3. Register it in [src/index.ts](src/index.ts).
+3. Register it in [src/server.ts](src/server.ts). If agents need to know when to use it, add a line to [src/instructions.ts](src/instructions.ts).
 4. Add a test in `test/tools/<name>.test.ts` (pattern below).
 
 ## Testing approach
 
 - Runner: Node's built-in `node:test` driven by `tsx` — **no Jest/Vitest.**
 - Tools/resources are tested through a **real in-memory MCP client+server pair** ([test/helpers/mcp.ts](test/helpers/mcp.ts)), not by calling handlers directly.
-- The `jhipster` CLI is faked by [test/helpers/fakeJhipster.ts](test/helpers/fakeJhipster.ts): it writes a fake `jhipster` script to a temp dir, prepends it to `PATH`, and echoes `{cwd, args}` as JSON. Use `FAKE_JHIPSTER_EXIT` / `FAKE_JHIPSTER_STDERR` to simulate failures. Always `restorePath()` + `cleanup()` in a `finally`.
+- The `jhipster` CLI is faked by [test/helpers/fakeJhipster.ts](test/helpers/fakeJhipster.ts): it writes a fake `jhipster` script to a temp dir, prepends it to `PATH`, and echoes `{cwd, args}` as JSON. Use `FAKE_JHIPSTER_EXIT` / `FAKE_JHIPSTER_STDERR` to simulate failures. Like JHipster 9.4, it rejects `--ci-cd=<x>` and `--skip-git` on `ci-cd` and `export-jdl`, and `FAKE_JHIPSTER_PROMPT` makes it ask a question that fails when stdin closes. The JSDoc in that file lists the other `FAKE_JHIPSTER_*` options. Always `restorePath()` + `cleanup()` in a `finally`.
 - Gotcha: on macOS, `/var/folders/...` canonicalizes to `/private/var/folders/...` — compare against `fs.realpath(dir)`, not the raw temp path.
+- Changes that affect how an agent uses the server (tool descriptions, prompts, server instructions, result text) should be checked with [jhipster-mcp-evals](https://github.com/jhipster/jhipster-mcp-evals) against a build of the branch (`./run.py <eval> --server <this checkout>`), and the before/after pass rates should go in the PR.
 
 ## Gotchas
 

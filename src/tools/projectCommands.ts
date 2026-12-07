@@ -1,7 +1,7 @@
 import { readFile, access, constants } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { assertWithinRoot } from "../config.js";
 
 const inputShape = {
@@ -66,7 +66,7 @@ export function deriveCommands(facts: {
     const gw = facts.hasWrapper ? "./gradlew" : "gradle";
     commands.push(
       { category: "run", command: gw, description: "Start the backend in dev mode (Spring Boot)." },
-      { category: "test", command: `${gw} test`, description: "Run backend tests." },
+      { category: "test", command: `${gw} test integrationTest`, description: "Run backend unit and integration tests." },
       { category: "package", command: `${gw} -Pprod clean bootJar`, description: "Build the production jar (prod profile)." },
       { category: "docker", command: `${gw} -Pprod bootJar jibDockerBuild`, description: "Build a Docker image (prod)." },
     );
@@ -103,8 +103,8 @@ export function registerProjectCommands(server: McpServer): void {
       title: "Report build/run/test commands for a project",
       description:
         "Inspects a generated JHipster project (.yo-rc.json, build files, package.json scripts) and reports the commands to build, run, test, package, and dockerize it — without running anything. Read-only.",
-      inputSchema: inputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(outputShape),
       annotations: {
         readOnlyHint: true,
         idempotentHint: true,

@@ -59,7 +59,7 @@ This server's job ends where the generator's does. It will **not**:
 - run `mvn` / `npm` builds,
 - start the generated app or run its tests,
 - touch git (commits, pushes),
-- run `jhipster` interactively (it's always `--force --skip-git`, `CI=true`).
+- run `jhipster` interactively (it always passes `--force` and runs with `CI=true` and no stdin).
 
 Use your host's own shell tooling for builds, runs, and git. This boundary is intentional — it keeps the server predictable and safe to grant access to. (It *will* tell you which commands to run — see [`project_commands`](04-tools.md#project_commands) — it just won't run them.)
 

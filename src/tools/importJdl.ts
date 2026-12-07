@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { makeProgressReporter } from "../progress.js";
 import { applyJdl, formatApplyResult } from "../apply.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
@@ -14,13 +14,14 @@ const inputShape = {
     .describe("JDL source to apply (entities, relationships, options, etc.)."),
   jdlFilename: z
     .string()
-    .default("changes.jdl")
-    .describe("Filename used to persist the JDL inside the project."),
+    .min(1)
+    .optional()
+    .describe("Save the JDL in the project under this name. Omit it to leave no file behind; the project's model is in .jhipster/."),
   dryRun: z
     .boolean()
     .default(false)
     .describe(
-      "Preview only: run `jhipster jdl --dry-run` so the project is not modified.",
+      "Preview only: generate from the project's config and entities in a throwaway directory and report the files it would generate. The project isn't modified.",
     ),
   backup: z
     .boolean()
@@ -37,7 +38,7 @@ const inputShape = {
   extraArgs: z
     .array(z.string())
     .default([])
-    .describe("Additional flags forwarded to `jhipster jdl`."),
+    .describe("Additional flags forwarded to `jhipster jdl`. --help, -h, --version and -V are refused, since they generate nothing."),
 };
 
 export function registerImportJdl(server: McpServer): void {
@@ -47,8 +48,8 @@ export function registerImportJdl(server: McpServer): void {
       title: "Apply JDL to an existing JHipster project",
       description:
         "Writes the provided JDL into the project directory and runs `jhipster jdl <file> --force --skip-git` to apply it (adds entities, relationships, options). Pass dryRun=true to preview without modifying the project.",
-      inputSchema: inputShape,
-      outputSchema: structuredOutputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(structuredOutputShape),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,

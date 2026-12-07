@@ -66,20 +66,26 @@ export type RelationshipKind =
 
 export interface RelationshipDef {
   kind: RelationshipKind;
-  from: { entity: string; field: string; required?: boolean };
+  from: { entity: string; field: string; required?: boolean; displayField?: string };
   to: { entity: string; field?: string; required?: boolean };
 }
+
+const BUILT_IN_ENTITIES = new Set(["User", "Authority"]);
 
 export function buildRelationshipJdl(rel: RelationshipDef): string {
   assertEntityName(rel.from.entity);
   assertEntityName(rel.to.entity);
   assertFieldName(rel.from.field);
   if (rel.to.field) assertFieldName(rel.to.field);
-  const left = `${rel.from.entity}{${rel.from.field}${rel.from.required ? " required" : ""}}`;
+  if (rel.from.displayField) assertFieldName(rel.from.displayField);
+  const display = rel.from.displayField ? `(${rel.from.displayField})` : "";
+  const left = `${rel.from.entity}{${rel.from.field}${display}${rel.from.required ? " required" : ""}}`;
   const right = rel.to.field
     ? `${rel.to.entity}{${rel.to.field}${rel.to.required ? " required" : ""}}`
     : rel.to.entity;
-  return `relationship ${rel.kind} {\n  ${left} to ${right}\n}`;
+  // JHipster's own entities must be marked, or JDL reports them as undeclared
+  const builtIn = BUILT_IN_ENTITIES.has(rel.to.entity) ? " with builtInEntity" : "";
+  return `relationship ${rel.kind} {\n  ${left} to ${right}${builtIn}\n}`;
 }
 
 export interface ApplicationConfig {
@@ -154,14 +160,14 @@ export function buildOptionJdl(opt: OptionEntry): string {
 }
 
 /**
- * Cheap, dependency-free structural lint of raw JDL. Catches the obvious
- * mistakes (empty input, unbalanced braces) instantly and without spawning
- * `jhipster` — useful both as a fast-fail and when the CLI is unavailable.
- * Curly braces are structural in JDL and never appear inside values, so this
- * check is free of false positives. Deeper semantic validation is delegated to
- * the generator via a dry run.
+ * Cheap, dependency-free lint of raw JDL. Catches the obvious mistakes (empty
+ * input, unbalanced braces, config values JHipster doesn't accept) instantly and
+ * without spawning `jhipster` — useful both as a fast-fail and when the CLI is
+ * unavailable. The config value check is skipped when the JDL or the project
+ * declares blueprints, since a blueprint can add its own values. Deeper semantic
+ * validation is delegated to the generator via a dry run.
  */
-export function quickLintJdl(jdl: string): string[] {
+export function quickLintJdl(jdl: string, opts: { projectUsesBlueprints?: boolean } = {}): string[] {
   const issues: string[] = [];
   if (jdl.trim().length === 0) {
     issues.push("JDL is empty.");
@@ -182,6 +188,84 @@ export function quickLintJdl(jdl: string): string[] {
   if (depth > 0) {
     issues.push(`Unbalanced braces: ${depth} '{' left unclosed.`);
   }
+  if (opts.projectUsesBlueprints || jdlDeclaresBlueprints(jdl)) return issues;
+  return [...issues, ...checkConfigValues(jdl)];
+}
+
+/**
+ * The values generator-jhipster accepts for config keys whose mistakes cost the most, from the `choices` in its
+ * `command.ts` files. Its JDL parser takes any value, so `databaseType postgresql` only fails partway through
+ * generation, and the bad value stays in .yo-rc.json. `angularX` is the pre-JHipster 8 name for angular, which the
+ * client generator still rewrites to `angular`.
+ */
+const CONFIG_CHOICES: Record<string, string[]> = {
+  applicationType: ["monolith", "gateway", "microservice"],
+  authenticationType: ["jwt", "oauth2", "session"],
+  databaseType: ["sql", "mongodb", "couchbase", "cassandra", "neo4j", "no"],
+  clientFramework: ["angular", "react", "vue", "no", "angularX"],
+  buildTool: ["maven", "gradle"],
+};
+
+const CONFIG_HINTS: Record<string, string> = {
+  databaseType: " For PostgreSQL, MySQL, MariaDB, Oracle or MSSQL, use databaseType sql and set prodDatabaseType.",
+};
+
+/**
+ * Blank out line and block comments, keeping newlines, double-quoted strings and `pattern(/.../)` regexes, so a
+ * comment can't look like config.
+ */
+export function stripJdlComments(jdl: string): string {
+  let out = "";
+  let i = 0;
+  while (i < jdl.length) {
+    const ch = jdl[i]!;
+    const regex = ch === "/" && out.trimEnd().endsWith("(");
+    if (ch === '"' || regex) {
+      let j = i + 1;
+      while (j < jdl.length && jdl[j] !== ch) j += jdl[j] === "\\" ? 2 : 1;
+      out += jdl.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === "/" && jdl[i + 1] === "/") {
+      while (i < jdl.length && jdl[i] !== "\n") i += 1;
+    } else if (ch === "/" && jdl[i + 1] === "*") {
+      const close = jdl.indexOf("*/", i + 2);
+      const end = close === -1 ? jdl.length : close + 2;
+      out += jdl.slice(i, end).replace(/[^\n]/g, " ");
+      i = end;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** The bodies of the JDL's application `config { ... }` blocks, with comments removed. */
+function configBlocks(jdl: string): string[] {
+  return [...stripJdlComments(jdl).matchAll(/\bconfig\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+}
+
+/** Whether any application config in the JDL names at least one blueprint. */
+export function jdlDeclaresBlueprints(jdl: string): boolean {
+  return configBlocks(jdl).some((block) => /(?<![\w-])blueprints\s*\[\s*[^\]\s]/.test(block));
+}
+
+/**
+ * Values in the JDL's application config blocks that core JHipster doesn't accept. Every occurrence of a key is
+ * checked. A blueprint can add its own values, so callers decide whether these refuse the run or only warn.
+ */
+export function checkConfigValues(jdl: string): string[] {
+  const issues: string[] = [];
+  for (const block of configBlocks(jdl)) {
+    for (const [key, choices] of Object.entries(CONFIG_CHOICES)) {
+      for (const match of block.matchAll(new RegExp(`(?<![\\w"-])${key}\\s+"?([^\\s",}]+)`, "g"))) {
+        const value = match[1]!;
+        if (!choices.includes(value)) {
+          issues.push(`${key} ${value} isn't a value JHipster accepts. Use one of: ${choices.join(", ")}.${CONFIG_HINTS[key] ?? ""}`);
+        }
+      }
+    }
+  }
   return issues;
 }
 
@@ -189,45 +273,85 @@ export function quickLintJdl(jdl: string): string[] {
  * Application-config decisions this server can elicit when a JDL `application`
  * block leaves them unspecified (JHipster would otherwise silently default them).
  * The option lists are the single source of truth shared by the elicitation
- * schema and the answer→JDL mapping below.
+ * schema, the answer→JDL mapping and the cancel hint.
  */
-export type ElicitableConfigKey = "database" | "authentication" | "clientFramework";
+// The database isn't asked about: JHipster defaults to SQL with PostgreSQL, and a NoSQL
+// prodDatabaseType is completed by addImpliedDatabaseType instead.
+export type ElicitableConfigKey = "authentication" | "clientFramework";
 
-export const DATABASE_OPTIONS = [
-  "postgresql",
-  "mysql",
-  "mariadb",
-  "mssql",
-  "oracle",
-  "mongodb",
-  "cassandra",
-  "neo4j",
-  "none",
-] as const;
 export const AUTH_OPTIONS = ["jwt", "oauth2", "session"] as const;
 export const CLIENT_OPTIONS = ["angular", "react", "vue", "none"] as const;
 
-const SQL_PROD = new Set(["postgresql", "mysql", "mariadb", "mssql", "oracle"]);
+/** prodDatabaseType values that need a matching databaseType; JHipster defaults databaseType to sql and fails on these. */
+const NOSQL_DATABASES = new Set(["mongodb", "cassandra", "couchbase", "neo4j"]);
+
 const APP_BLOCK = /\bapplication\s*\{/g;
+const CONFIG_OPEN = /\bconfig\s*\{/g;
+
+/** Body of the `config {` block opening at `openEnd` (just past its `{`), with comments removed. */
+function configBody(jdl: string, openEnd: number): string {
+  let depth = 1;
+  let i = openEnd;
+  for (; i < jdl.length && depth > 0; i++) {
+    if (jdl[i] === "{") depth += 1;
+    else if (jdl[i] === "}") depth -= 1;
+  }
+  const end = depth === 0 ? i - 1 : jdl.length;
+  return jdl
+    .slice(openEnd, end)
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/.*$/gm, " ");
+}
+
+function configValue(body: string, key: string): string | undefined {
+  return new RegExp(`\\b${key}\\s+([A-Za-z0-9_]+)`).exec(body)?.[1];
+}
 
 export interface AppConfigAnalysis {
   /** How many `application { ... }` blocks the JDL declares. */
   appBlockCount: number;
   /** Whether there's a `config { ... }` block to inject into. */
   hasConfigBlock: boolean;
-  /** Which elicitable keys are absent from the JDL. */
+  /** Which elicitable keys the first config block leaves to JHipster's defaults. */
   missing: ElicitableConfigKey[];
 }
 
-/** Detect, without a full parse, how many app blocks exist and which key config decisions are unspecified. */
+/**
+ * Detect, without a full parse, how many app blocks exist and which key config decisions
+ * the first `config { }` block leaves unspecified. clientFramework isn't reported for a
+ * microservice or a `skipClient true` app, where JHipster's default is `no`.
+ */
 export function analyzeAppConfig(jdl: string): AppConfigAnalysis {
   const appBlockCount = (jdl.match(APP_BLOCK) ?? []).length;
-  const hasConfigBlock = /\bconfig\s*\{/.test(jdl);
+  const open = new RegExp(CONFIG_OPEN.source).exec(jdl);
   const missing: ElicitableConfigKey[] = [];
-  if (!/\bdatabaseType\b/.test(jdl)) missing.push("database");
-  if (!/\bauthenticationType\b/.test(jdl)) missing.push("authentication");
-  if (!/\bclientFramework\b/.test(jdl)) missing.push("clientFramework");
-  return { appBlockCount, hasConfigBlock, missing };
+  if (!open) return { appBlockCount, hasConfigBlock: false, missing };
+  const body = configBody(jdl, open.index + open[0].length);
+  if (configValue(body, "authenticationType") === undefined) missing.push("authentication");
+  const noClient =
+    configValue(body, "applicationType") === "microservice" || configValue(body, "skipClient") === "true";
+  if (!noClient && configValue(body, "clientFramework") === undefined) missing.push("clientFramework");
+  return { appBlockCount, hasConfigBlock: true, missing };
+}
+
+/**
+ * Add `databaseType <db>` to every config block that sets a NoSQL `prodDatabaseType` but no
+ * `databaseType`. JHipster otherwise defaults databaseType to sql and the run fails with
+ * "Database data not found for database mongodb".
+ */
+export function addImpliedDatabaseType(jdl: string): string {
+  const inserts: Array<{ at: number; line: string }> = [];
+  for (const m of jdl.matchAll(CONFIG_OPEN)) {
+    const at = m.index + m[0].length;
+    const body = configBody(jdl, at);
+    const prod = configValue(body, "prodDatabaseType");
+    if (prod && NOSQL_DATABASES.has(prod) && configValue(body, "databaseType") === undefined) {
+      inserts.push({ at, line: `\n    databaseType ${prod}` });
+    }
+  }
+  let out = jdl;
+  for (const { at, line } of inserts.reverse()) out = out.slice(0, at) + line + out.slice(at);
+  return out;
 }
 
 /** Map elicited answers to JDL config lines. Unknown/blank values are ignored (defensive against a misbehaving client). */
@@ -235,16 +359,6 @@ export function configLinesFromAnswers(
   answers: Partial<Record<ElicitableConfigKey, string>>,
 ): string[] {
   const lines: string[] = [];
-  const db = answers.database;
-  if (db && (DATABASE_OPTIONS as readonly string[]).includes(db)) {
-    if (SQL_PROD.has(db)) {
-      lines.push("databaseType sql", `prodDatabaseType ${db}`, "devDatabaseType h2Disk");
-    } else if (db === "none") {
-      lines.push("databaseType no");
-    } else {
-      lines.push(`databaseType ${db}`);
-    }
-  }
   const auth = answers.authentication;
   if (auth && (AUTH_OPTIONS as readonly string[]).includes(auth)) {
     lines.push(`authenticationType ${auth}`);
@@ -278,9 +392,34 @@ const DEPLOYMENT_TYPES = new Set(["docker-compose", "kubernetes"]);
 const APP_FOLDER = /^[A-Za-z0-9._-]+$/; // folder name / simple relative segment
 const SAFE_VALUE = /^[A-Za-z0-9_./@-]+$/; // unquoted JDL token; else JSON-quoted
 
-function renderDeploymentValue(value: string | number | boolean): string {
-  if (typeof value === "string" && !SAFE_VALUE.test(value)) return JSON.stringify(value);
+// Deployment keys the JDL grammar types as STRING, which must be quoted even when the value is a plain word
+const JDL_STRING_KEYS = new Set(["directoryPath", "dockerRepositoryName", "dockerPushCommand", "ingressDomain", "kubernetesStorageClassName", "adminPassword"]);
+// Patterns JHipster's JDL validator applies to deployment values (lib/jdl/core/parsing/validator.ts)
+const JDL_APPS_FOLDER = /^[A-Za-z]\w*$/;
+const JDL_REPO_NAME = /^((?:https?:\/\/)?(?:[\w-]+\.)+[\w-]+(?:[:/?#][\w\-._~:/?#[\]@!$&'()*+,;=]*)?|[a-zA-Z0-9]+)$/;
+
+function renderDeploymentValue(key: string, value: string | number | boolean): string {
+  if (typeof value === "string" && (JDL_STRING_KEYS.has(key) || !SAFE_VALUE.test(value))) return JSON.stringify(value);
   return String(value);
+}
+
+/**
+ * Reasons JHipster's JDL would reject the `deployment { ... }` block for this config, though the deployment
+ * generators accept it. Empty when the block can go in a JDL file as is.
+ */
+export function deploymentJdlProblems(cfg: DeploymentConfig): string[] {
+  const problems: string[] = [];
+  const badFolders = cfg.appsFolders.filter((app) => !JDL_APPS_FOLDER.test(app));
+  if (badFolders.length) {
+    problems.push(`appsFolders names must start with a letter and hold only letters, digits and _ (${badFolders.join(", ")})`);
+  }
+  for (const key of ["dockerRepositoryName", "ingressDomain"]) {
+    const value = cfg.options?.[key];
+    if (typeof value === "string" && !JDL_REPO_NAME.test(value)) {
+      problems.push(`${key} must be a domain or URL, or only letters and digits (${value})`);
+    }
+  }
+  return problems;
 }
 
 /**
@@ -296,7 +435,7 @@ export function buildDeploymentJdl(cfg: DeploymentConfig): string {
     throw new Error("A deployment requires at least one entry in appsFolders.");
   }
   for (const app of cfg.appsFolders) {
-    if (!APP_FOLDER.test(app)) {
+    if (!APP_FOLDER.test(app) || app === "." || app === "..") {
       throw new Error(`Invalid appsFolders entry "${app}": expected a folder name like "store".`);
     }
   }
@@ -314,7 +453,7 @@ export function buildDeploymentJdl(cfg: DeploymentConfig): string {
       }
       lines.push(`  ${key} [${value.join(", ")}]`);
     } else {
-      lines.push(`  ${key} ${renderDeploymentValue(value)}`);
+      lines.push(`  ${key} ${renderDeploymentValue(key, value)}`);
     }
   }
   lines.push("}");

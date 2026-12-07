@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { runJhipster, formatRunResult } from "../jhipster.js";
 import { makeProgressReporter } from "../progress.js";
 import { structuredOutputShape, toStructuredResult } from "../result.js";
@@ -24,7 +24,7 @@ const ALLOWED_SUBCOMMANDS = new Set([
   "completion",
 ]);
 
-const ARG_PATTERN = /^[A-Za-z0-9_./=:@,+-]+$/;
+export const ARG_PATTERN = /^[A-Za-z0-9_./=:@,+-]+$/;
 
 const inputShape = {
   workingDirectory: z
@@ -50,8 +50,8 @@ export function registerRunJhipster(server: McpServer): void {
       title: "Run an arbitrary jhipster subcommand (allowlisted)",
       description:
         "Escape hatch for subcommands not covered by dedicated tools. Subcommand must be allowlisted and each arg must avoid shell metacharacters. `--force` is appended automatically to keep execution non-interactive.",
-      inputSchema: inputShape,
-      outputSchema: structuredOutputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(structuredOutputShape),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -88,13 +88,14 @@ export function registerRunJhipster(server: McpServer): void {
       const fullArgs = [subcommand, ...args];
       if (!fullArgs.includes("--force")) fullArgs.push("--force");
       const result = await runJhipster({
+        allowInfoFlags: true,
         cwd: workingDirectory,
         args: fullArgs,
         onData: makeProgressReporter(extra),
       });
       return {
         isError: result.exitCode !== 0,
-        content: [{ type: "text", text: formatRunResult(result) }],
+        content: [{ type: "text", text: formatRunResult(result, { condense: subcommand !== "info" }) }],
         structuredContent: toStructuredResult(result),
       };
     },
