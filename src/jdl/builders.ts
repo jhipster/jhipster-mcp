@@ -38,7 +38,7 @@ function assertFieldName(name: string): void {
 // and its strings have no escapes, so every value written into JDL is checked against both.
 const LINE_BREAK = /[\n\r\u2028\u2029]/;
 
-/** A JDL string literal. A value with a double quote, a line break or // can't be written safely, so it's rejected. */
+/** A JDL string literal. A value with a double quote, a backslash, a line break or // can't be written safely, so it's rejected. */
 function jdlString(value: string, what: string): string {
   const problem = jdlStringProblem(value);
   if (problem) throw new Error(`Invalid ${what}: "${value}" ${problem}`);
@@ -458,7 +458,10 @@ const JDL_REPO_NAME = /^((?:https?:\/\/)?(?:[\w-]+\.)+[\w-]+(?:[:/?#][\w\-._~:/?
 
 /** Why JDL can't hold this string, or undefined when it can. */
 function jdlStringProblem(value: string): string | undefined {
-  if (value.includes('"') || LINE_BREAK.test(value) || value.includes("//")) return "can't contain double quotes, line breaks or //";
+  // generator-jhipster 10 reads \ as an escape in strings, so a value ending in \ would escape its own closing quote
+  if (value.includes('"') || value.includes("\\") || LINE_BREAK.test(value) || value.includes("//")) {
+    return "can't contain double quotes, backslashes, line breaks or //";
+  }
   return undefined;
 }
 
