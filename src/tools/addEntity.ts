@@ -16,7 +16,7 @@ const fieldSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      "Validation tokens such as 'required', 'minlength(2)', 'maxlength(50)', 'min(0)', 'max(100)', 'pattern(/^[A-Z]+$/)'.",
+      "Validations: 'required', 'unique', 'min(n)' and 'max(n)' (n may be negative or a decimal), 'minlength(n)', 'maxlength(n)', 'minbytes(n)', 'maxbytes(n)', and one 'pattern(/regex/)' per field, e.g. 'pattern(/^[A-Z]+$/)'. A regex can't contain line breaks, // or /), or start with *.",
     ),
 });
 
@@ -32,7 +32,7 @@ const inputShape = {
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .optional()
     .describe(
-      "Per-entity options keyed by JDL option, applied after the entity declaration. Example: { paginate: 'pagination', service: 'serviceClass' }.",
+      "Per-entity options keyed by JDL option, applied after the entity declaration. Example: { paginate: 'pagination', service: 'serviceClass', readOnly: true }. true writes a unary option; false is rejected, because JDL can't turn an option off.",
     ),
   dryRun: z
     .boolean()

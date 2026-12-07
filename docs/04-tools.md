@@ -129,8 +129,8 @@ Builds the JDL for **one** entity (with optional per-entity options) and applies
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `name` | ✅ | PascalCase entity name. |
-| `fields` | | Array of `{ name, type, validations? }`. |
-| `options` | | Per-entity options, e.g. `{ paginate: "pagination", service: "serviceClass" }`. |
+| `fields` | | Array of `{ name, type, validations? }`. Validations are `required`, `unique`, `min(n)`, `max(n)` (n may be negative or a decimal), `minlength(n)`, `maxlength(n)`, `minbytes(n)`, `maxbytes(n)` and one `pattern(/regex/)` per field, where the regex has no line breaks, `//` or `/)` and doesn't start with `*`. |
+| `options` | | Per-entity options, e.g. `{ paginate: "pagination", service: "serviceClass", readOnly: true }`. `true` writes a unary option (`readOnly Order`); `false` is rejected, because JDL has no way to turn an option off. |
 | `dryRun` | | Preview without writing. |
 
 ### `add_relationship`
@@ -153,7 +153,7 @@ Applies a JDL option line such as `paginate * with pagination`.
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `option` | ✅ | e.g. `paginate`, `service`, `dto`, `search`, `readOnly`, `filter`. |
-| `value` | | e.g. `pagination`, `serviceClass`, `mapstruct`, `elasticsearch`. Omit for boolean-style options. |
+| `value` | | e.g. `pagination`, `serviceClass`, `mapstruct`, `elasticsearch`. A value that isn't a plain name, like `../shared` or `10`, is written as a JDL string; it can't contain `"`, line breaks or `//`. Omit it (or pass `true`) for unary options like `readOnly`; `false` is rejected, because JDL has no way to turn an option off. |
 | `entities` | | Entities to apply to; `["*"]` or omit for all. |
 | `except` | | Entities to exclude when applying to all. |
 | `dryRun` | | Preview without writing. |
@@ -182,6 +182,8 @@ Generates a Docker Compose or Kubernetes deployment for one or more already-gene
 | `serviceDiscoveryType` | | `eureka` / `consul` / `no`. Defaults to the apps' own setting, from their `.yo-rc.json`. An app without the key gets JHipster's default: `consul` for a gateway or microservice, `no` otherwise. The result warns if the apps or this value disagree. |
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
 | `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
+
+`kubernetesNamespace` may hold only letters, digits, `_`, `-`, `.`, `/` and `@`, without `//`. The `deployment { … }` block in the result is left out, though the deployment is still generated, when a value can't be written in JDL: a `kubernetesNamespace` with `.`, `/` or `@` (JDL wants a single name), or a `dockerRepositoryName` or `ingressDomain` with `"`, a line break or `//`, such as `https://registry.example.com/me` (JHipster 9.4 reads `//` as a comment, even inside a string).
 
 The named apps must already be generated JHipster apps in `workingDirectory`'s parent folder. If one isn't there, or `workingDirectory` is itself an app (or the apps' parent folder), the tool says so, suggests a folder, and generates nothing. There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
 

@@ -18,7 +18,7 @@ const inputShape = {
     .union([z.string(), z.number(), z.boolean()])
     .optional()
     .describe(
-      "Option value (e.g. 'pagination', 'serviceClass', 'mapstruct', 'elasticsearch'). Omit for boolean-style flags.",
+      "Option value (e.g. 'pagination', 'serviceClass', 'mapstruct', 'elasticsearch'). A value that isn't a plain name, like '../shared', is written as a JDL string and can't contain double quotes, line breaks or //. Omit it (or pass true) for unary options like readOnly; false is rejected, because JDL can't turn an option off.",
     ),
   entities: z
     .array(z.string())
