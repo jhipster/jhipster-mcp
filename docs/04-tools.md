@@ -153,7 +153,7 @@ Applies a JDL option line such as `paginate * with pagination`.
 |-----|:---:|-------|
 | `workingDirectory` | ✅ | |
 | `option` | ✅ | e.g. `paginate`, `service`, `dto`, `search`, `readOnly`, `filter`. |
-| `value` | | e.g. `pagination`, `serviceClass`, `mapstruct`, `elasticsearch`. A value that isn't a plain name, like `../shared` or `10`, is written as a JDL string; it can't contain `"`, line breaks or `//`. Omit it (or pass `true`) for unary options like `readOnly`; `false` is rejected, because JDL has no way to turn an option off. |
+| `value` | | e.g. `pagination`, `serviceClass`, `mapstruct`, `elasticsearch`. A value that isn't a plain name, like `../shared` or `10`, is written as a JDL string; it can't contain `"`, `\`, line breaks or `//`. Omit it (or pass `true`) for unary options like `readOnly`; `false` is rejected, because JDL has no way to turn an option off. |
 | `entities` | | Entities to apply to; `["*"]` or omit for all. |
 | `except` | | Entities to exclude when applying to all. |
 | `dryRun` | | Preview without writing. |
@@ -183,7 +183,7 @@ Generates a Docker Compose or Kubernetes deployment for one or more already-gene
 | `kubernetesNamespace`, `kubernetesServiceType`, `ingressDomain`, `istio` | | Kubernetes-only options. |
 | `extraArgs` | | Extra flags forwarded to `jhipster docker-compose` or `jhipster kubernetes`. |
 
-`kubernetesNamespace` may hold only letters, digits, `_`, `-`, `.`, `/` and `@`, without `//`. The `deployment { … }` block in the result is left out, though the deployment is still generated, when a value can't be written in JDL: a `kubernetesNamespace` with `.`, `/` or `@` (JDL wants a single name), or a `dockerRepositoryName` or `ingressDomain` with `"`, a line break or `//`, such as `https://registry.example.com/me` (JHipster 9.4 reads `//` as a comment, even inside a string).
+`kubernetesNamespace` may hold only letters, digits, `_`, `-`, `.`, `/` and `@`, without `//`. The `deployment { … }` block in the result is left out, though the deployment is still generated, when a value can't be written in JDL: a `kubernetesNamespace` with `.`, `/` or `@` (JDL wants a single name), or a `dockerRepositoryName` or `ingressDomain` with `"`, `\`, a line break or `//`, such as `https://registry.example.com/me` (JHipster 9.4 reads `//` as a comment, even inside a string).
 
 The named apps must already be generated JHipster apps in `workingDirectory`'s parent folder. If one isn't there, or `workingDirectory` is itself an app (or the apps' parent folder), the tool says so, suggests a folder, and generates nothing. There's no `dryRun` here — an isolated preview wouldn't have the sibling app folders the generator needs.
 

@@ -81,8 +81,8 @@ describe("buildDeploymentJdl", () => {
   it("reports string values JDL can't hold, without rejecting them up front", () => {
     const cfg = { deploymentType: "kubernetes" as const, appsFolders: ["store"], options: { dockerRepositoryName: "https://registry.example.com/me" } };
     assert.doesNotThrow(() => assertDeploymentConfig(cfg));
-    assert.deepEqual(deploymentJdlProblems(cfg), ["dockerRepositoryName can't contain double quotes, line breaks or // (https://registry.example.com/me)"]);
-    assert.throws(() => buildDeploymentJdl(cfg), /can't contain double quotes, line breaks or \/\//);
+    assert.deepEqual(deploymentJdlProblems(cfg), ["dockerRepositoryName can't contain double quotes, backslashes, line breaks or // (https://registry.example.com/me)"]);
+    assert.throws(() => buildDeploymentJdl(cfg), /can't contain double quotes, backslashes, line breaks or \/\//);
     assert.deepEqual(deploymentJdlProblems({ deploymentType: "kubernetes", appsFolders: ["store"], options: { kubernetesNamespace: "team.a", istio: true } }), [
       "kubernetesNamespace must be a single name of letters, digits, _ and - (team.a)",
     ]);
@@ -429,6 +429,23 @@ describe("buildOptionJdl", () => {
     assert.equal(buildOptionJdl({ option: "paginate", value: "pagination * except Evil" }), 'paginate * with "pagination * except Evil"');
     assert.throws(() => buildOptionJdl({ option: "paginate", value: 'x"\nentity Evil { y String }\n"' }), /can't contain double quotes/);
     assert.throws(() => buildOptionJdl({ option: "clientRootFolder", value: "a//b" }), /\/\//);
+  });
+
+  it("rejects a backslash, which generator-jhipster 10 reads as an escape in JDL strings", () => {
+    assert.throws(() => buildOptionJdl({ option: "clientRootFolder", value: "a\\" }), /backslashes/);
+    assert.throws(
+      () => buildEntityJdl({ name: "Order", options: { clientRootFolder: "a\\", angularSuffix: " entity Evil { secret String } " } }),
+      /backslashes/,
+    );
+    assert.throws(() => buildApplicationJdl({ baseName: "shop", jwtSecretKey: "abc\\" }), /backslashes/);
+    assert.throws(
+      () => buildDeploymentJdl({ deploymentType: "kubernetes", appsFolders: ["store"], options: { dockerPushCommand: "docker push\\" } }),
+      /backslashes/,
+    );
+  });
+
+  it("treats the string \"true\" as a unary option, like the boolean", () => {
+    assert.equal(buildOptionJdl({ option: "readOnly", value: "true", entities: ["Order"] }), "readOnly Order");
   });
 
   it("rejects false, which JDL can't express", () => {
